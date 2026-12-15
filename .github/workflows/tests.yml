@@ -1,0 +1,44 @@
+name: Tests
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ['3.11', '3.12', '3.13', '3.14']
+    env:
+      PIP_DISABLE_PIP_VERSION_CHECK: '1'
+      PYTHONDONTWRITEBYTECODE: '1'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: Check the public tree
+        run: python tools/check_public.py .
+      - name: Run tests
+        run: python -m unittest discover -s tests -v
+      - name: Build and install the wheel
+        run: |
+          python -m pip wheel --no-deps --wheel-dir "$RUNNER_TEMP/wheels" .
+          python -m pip install --no-deps --no-index "$RUNNER_TEMP"/wheels/genesis_cortex-*.whl
+      - name: Run both installed entry points
+        working-directory: ${{ runner.temp }}
+        run: |
+          python -I -c 'from importlib.metadata import version; import genesis_cortex; assert version("genesis-cortex") == genesis_cortex.__version__'
+          python -I -m genesis_cortex demo
+          genesis-cortex demo
+      - name: Run the synthetic examples
+        run: |
+          python -m examples.caller
+          python examples/walkthrough.py --simulate-approval
