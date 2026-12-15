@@ -5,7 +5,7 @@ import sys
 
 from genesis_cortex import __version__, run
 
-EXPECTED = "0.1.0"
+EXPECTED = "0.2.0"
 
 
 def via_cli(command, data):

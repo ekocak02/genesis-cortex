@@ -36,12 +36,12 @@ The expected status is `quote_verified`. A matching phrase can still be taken ou
 
 ## Call Cortex from another project
 
-Use the JSON command above from any language, or import the installed package in Python. These are the two public integration points for release `0.1.0`. Pin the release and check `genesis-cortex --version` or `__version__` before relying on its request and response shapes.
+Use the JSON command above from any language, or import the installed package in Python. This guide describes the upcoming `0.2.0` interface. Pin the source revision or wheel under test and check `genesis-cortex --version` or `__version__` before relying on its request and response shapes.
 
 ```python
 from genesis_cortex import __version__, run
 
-if __version__ != "0.1.0":
+if __version__ != "0.2.0":
     raise RuntimeError("Unsupported Cortex release")
 
 result = run("search", {
@@ -53,14 +53,11 @@ result = run("search", {
 print(result["locations"])
 ```
 
-If your host installs from Git, set `CORTEX_REPOSITORY_URL` to the trusted repository URL and `CORTEX_TAG` to its verified release tag for 0.1.0. This installation step requires access to that repository.
-
-```sh
-python -m pip install "genesis-cortex @ git+${CORTEX_REPOSITORY_URL}@${CORTEX_TAG}"
-genesis-cortex --version
-```
-
 Run `python -m examples.caller` from the checkout to [compare both interfaces](examples/caller.py) on the same quote check. A host can upgrade Cortex independently by testing its requests against a new release.
+
+## Choose a retrieval provider
+
+Lexical search is the default. To select an embedding backend, pass a trusted JSON file with `genesis-cortex search --provider-config FILE` or pass its contents as `provider_config` to Python. Local options include Jina and SentenceTransformers. Set the network permission explicitly for an OpenAI-compatible endpoint, or register a provider package and opt into its code. [Provider guide and migration](docs/providers.md)
 
 ## Choose an operation
 
@@ -77,7 +74,7 @@ Run `python -m examples.caller` from the checkout to [compare both interfaces](e
 ## Explore the project
 
 - [Command guide](docs/commands.md) covers JSON inputs, the record schema and previews.
-- [Architecture and limits](docs/architecture.md) explains the portable V5 behavior and optional local retrieval.
+- [Architecture and limits](docs/architecture.md) explains the portable V5 behavior and retrieval boundaries.
 - [Agent skill template](docs/SKILL.md) describes how a host can use an installed CLI.
 - [Greenhouse example](examples/garden.md) is the input to the [walkthrough](examples/walkthrough.py). Run `python examples/walkthrough.py --simulate-approval` to exercise reversible changes in memory.
 - [Security](SECURITY.md) and [contributing](CONTRIBUTING.md) cover safe integration and testing.

@@ -1,8 +1,10 @@
 """Read a single JSON request and write one response."""
 
 import argparse
+from contextlib import redirect_stderr, redirect_stdout
 import json
 from math import isfinite
+from os import devnull
 import re
 import sys
 
@@ -26,7 +28,7 @@ class Once(argparse.Action):
     def __call__(self, parser, namespace, values, option_string=None):
         if getattr(namespace, self.dest) is not None:
             raise UsageError("Repeated argument")
-        setattr(namespace, self.dest, values)
+        setattr(namespace, self.dest, self.const if self.nargs == 0 else values)
 
 
 def _parser():
@@ -42,10 +44,17 @@ def _parser():
             child.add_argument("--confirm", action=Once, metavar="SHA256",
                                help="approval digest from a preview of the same request")
         if command == "search":
-            child.add_argument("--jina-model", action=Once, metavar="LOCAL_DIR",
-                               help="use a local Jina model instead of the default lexical search")
-            child.add_argument("--trust-local-model-code", action="store_true",
+            selection = child.add_mutually_exclusive_group()
+            selection.add_argument("--jina-model", action=Once, metavar="LOCAL_DIR",
+                                   help="use a local Jina model instead of the default lexical search")
+            selection.add_argument("--provider-config", action=Once, metavar="FILE",
+                                   help="read an encoder configuration from a trusted JSON file")
+            child.add_argument("--trust-local-model-code", action=Once, nargs=0, const=True,
                                help="explicitly allow Python code in the selected local model directory")
+            child.add_argument("--trust-provider-code", action=Once, nargs=0, const=True,
+                               help="explicitly allow the installed encoder plugin to run Python code")
+            child.add_argument("--allow-provider-network", action=Once, nargs=0, const=True,
+                               help="allow an OpenAI-compatible provider to send text to the configured endpoint")
     return parser
 
 
@@ -98,22 +107,33 @@ def _options(args):
     if confirm is not None and re.fullmatch(r"[0-9a-f]{64}", confirm) is None:
         raise UsageError("Invalid confirmation")
     model = getattr(args, "jina_model", None)
-    trust = getattr(args, "trust_local_model_code", False)
-    if (model is not None) != trust or model == "":
-        raise UsageError("Both local model options are required together")
-    return confirm, model
+    config_path = getattr(args, "provider_config", None)
+    permissions = {key: bool(getattr(args, key, None)) for key in
+                   ("trust_provider_code", "allow_provider_network", "trust_local_model_code")}
+    if config_path is None:
+        if model is None and any(permissions.values()):
+            raise UsageError("Encoder permissions require a model or provider configuration")
+        if model is not None and (not model.strip() or not permissions["trust_local_model_code"]
+                                  or permissions["trust_provider_code"] or permissions["allow_provider_network"]):
+            raise UsageError("Both local model options are required together")
+        config = {"provider": "jina", "model": model} if model is not None else None
+    else:
+        with open(config_path, "rb") as stream:
+            config = _read(stream)
+    return confirm, config, permissions
 
 
 def main(argv=None):
     try:
         args = _parser().parse_args(argv)
-        confirm, model = _options(args)
+        confirm, config, permissions = _options(args)
         data = {} if args.command == "demo" else _read(sys.stdin.buffer)
-        encoder = None
-        if model is not None:
-            from .jina import GPUEncoder
-            encoder = GPUEncoder(model, trust_local_code=True)
-        result = run(args.command, data, confirm=confirm, encoder=encoder)
+        if config is None:
+            result = run(args.command, data, confirm=confirm)
+        else:
+            # Backend diagnostics can contain paths or input. Keep the CLI response separate.
+            with open(devnull, "w", encoding="utf-8") as quiet, redirect_stdout(quiet), redirect_stderr(quiet):
+                result = run(args.command, data, confirm=confirm, provider_config=config, **permissions)
         encoded = (json.dumps(result, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
     except UsageError:
         print("genesis-cortex: invalid arguments; see --help", file=sys.stderr)

@@ -1,6 +1,6 @@
 # Architecture and limits
 
-Cortex is a standalone GENESIS component. A host can run it as a short-lived process or import `run` in Python. Both paths dispatch the same command on caller-supplied data. V5 identifies the design implemented here. The package and CLI release is `0.1.0`. Individual fields named `version` describe their own data formats. Check the release separately and test upgrades with [the example caller](../examples/caller.py).
+Cortex is a standalone GENESIS component. A host can run it as a short-lived process or import `run` in Python. Both paths dispatch the same command on caller-supplied data. V5 identifies the design implemented here. This guide describes the upcoming package and CLI version `0.2.0`. Individual fields named `version` describe their own data formats. Check the package version separately and test upgrades with [the example caller](../examples/caller.py).
 
 ## From records to review
 
@@ -13,19 +13,11 @@ Cortex is a standalone GENESIS component. A host can run it as a short-lived pro
 
 ## Optional semantic search
 
-Default search uses lexical matching. Python callers may supply `run("search", data, encoder=encoder)`. An encoder implements `encode(texts, prefix)` and returns one numeric vector per string. Prefixes are `"query: "` and `"passage: "`. Card ranking falls back to lexical matching when semantic selection for that group is empty.
+Default search uses lexical matching. Optional providers embed the query, passages and authorized active record candidates. Cortex builds the semantic index in memory for the request and normalizes vectors for comparison. The public encoder protocol uses the prefixes `"query: "` and `"passage: "`. Card ranking falls back to lexical matching when semantic selection for that group is empty. If a selected provider fails, handle the search failure before deciding whether to issue a separate lexical request.
 
-The optional CLI adapter requires exactly one visible CUDA device, CUDA PyTorch, Transformers, NumPy and a complete, trusted local `jina-embeddings-v5-omni-nano` model directory. Supply both `--jina-model LOCAL_DIR` and `--trust-local-model-code` to `search`. Review model code first. It can run Python and see the input it encodes. The adapter expects 768-dimensional embeddings. Cortex ships no model. Review the separate terms for the model and its dependencies before use.
+A provider and model define their embedding space. If a host keeps its own embeddings, bind them to the exact model revision, provider, input formatting and dimensions. Rebuild them when any of these change. The lifecycle store's opaque derived vectors are managed alongside record state. Search builds its own vectors from the documents supplied for the request.
 
-With the dependencies already installed and `MODEL_DIR` set to the reviewed local directory, run this offline search.
-
-```sh
-HF_HUB_OFFLINE=1 genesis-cortex search --jina-model "$MODEL_DIR" --trust-local-model-code <<'JSON'
-{"documents":{"garden":"The greenhouse filter uses a mesh screen."},"query":"greenhouse filter","as_of":"2026-04-04","audience":"shared"}
-JSON
-```
-
-This setting puts the model hub client in offline mode. Use host-level isolation if you need to prevent all network access by local code.
+Local model files are provisioned separately. The operator controls provider configuration, local code permission, plugin code permission and remote inference permission. Those choices stay outside source documents. [Provider setup, external plugin example and migration](providers.md)
 
 ## State and persistence
 

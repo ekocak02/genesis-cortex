@@ -1,16 +1,18 @@
 """Rank authorized Markdown sources and active decision cards in memory."""
 
 from collections import defaultdict
+from collections.abc import Mapping, Set
 from html import unescape
 from math import fsum, hypot, isfinite
+from numbers import Real
 import re
 import unicodedata
 
-from . import decisions, notes
+from . import decisions, notes, providers
 
 
 MAX_LINES, MAX_CHARS, MAX_CARDS = 40, 5000, 3
-THRESHOLD = 0.375
+THRESHOLD = providers.DEFAULT_THRESHOLD
 CARD_FIELDS = ("text", "reason", "topic")
 EXTRA_KINDS = {"fact", "observation", "promise"}
 _WORD = re.compile(r"[^\W_]+")
@@ -316,27 +318,35 @@ def _restore(query, passages):
 
 
 def _vectors(encoder, texts, prefix):
+    invalid_containers = (str, bytes, bytearray, Mapping, Set)
+    expected_count = len(texts)
     try:
         result = []
-        for row in encoder.encode(texts, prefix):
-            vector = tuple(float(value) for value in row)
+        rows = encoder.encode(texts, prefix)
+        _require(not isinstance(rows, invalid_containers))
+        for row in rows:
+            _require(len(result) < expected_count and not isinstance(row, invalid_containers))
+            values = tuple(row)
+            _require(all(isinstance(value, Real) and not isinstance(value, bool) for value in values))
+            vector = tuple(map(float, values))
             length = hypot(*vector)
             _require(vector and isfinite(length) and length > 0)
+            _require(not result or len(vector) == len(result[0]))
             result.append(tuple(value / length for value in vector))
-        _require(len(result) == len(texts) and all(len(row) == len(result[0]) for row in result))
+        _require(len(result) == expected_count)
         return result
-    except (TypeError, OverflowError):
+    except Exception:
         raise ValueError("Invalid encoder vectors") from None
 
 
-def _semantic(texts, query, encoder):
+def _semantic(texts, query, encoder, threshold):
     if not texts:
         return []
     passages = _vectors(encoder, texts, "passage: ")
     incoming, = _vectors(encoder, [query], "query: ")
     _require(len(incoming) == len(passages[0]))
-    scores = [fsum(a * b for a, b in zip(passage, incoming, strict=True)) for passage in passages]
-    return [index for index in sorted(range(len(scores)), key=lambda i: -scores[i]) if scores[index] >= THRESHOLD]
+    scores = [max(-1, min(1, fsum(a * b for a, b in zip(passage, incoming, strict=True)))) for passage in passages]
+    return [index for index in sorted(range(len(scores)), key=lambda i: -scores[i]) if scores[index] >= threshold]
 
 
 def _lexical(texts, query, *, minimum=1, alpha=False):
@@ -354,10 +364,13 @@ def _lexical(texts, query, *, minimum=1, alpha=False):
     return [row[2] for row in sorted(ranked)]
 
 
-def _source_rows(documents, query, encoder):
+def _source_rows(documents, query, encoder, threshold):
     passages = list(_passages(documents))
     texts = [text for text, _ in passages]
-    ranked = (_lexical(texts, query) if encoder is None else _semantic(texts, _restore(query, passages), encoder))
+    if encoder is None:
+        ranked = _lexical(texts, query)
+    else:
+        ranked = _semantic(texts, _restore(query, passages), encoder, threshold)
     picked, length = [], 0
     for source, number in dict.fromkeys(ref for index in ranked for ref in passages[index][1]):
         size = len(documents[source][0][number - 1])
@@ -369,11 +382,11 @@ def _source_rows(documents, query, encoder):
     return picked
 
 
-def _card_rows(view, positions, query, encoder):
+def _card_rows(view, positions, query, encoder, threshold):
     def rank(kinds):
         keys = [key for key in sorted(view.alerts) if view.records[key]["kind"] in kinds]
         texts = ["\n".join(view.records[key].get(field, "") for field in CARD_FIELDS).strip() for key in keys]
-        semantic = _semantic(texts, query, encoder) if encoder is not None else []
+        semantic = _semantic(texts, query, encoder, threshold) if encoder is not None else []
         lexical = [] if semantic else _lexical(texts, query, minimum=2, alpha=True)
         return [positions[keys[index]] for index in semantic or lexical]
 
@@ -383,7 +396,8 @@ def _card_rows(view, positions, query, encoder):
     return selected
 
 
-def run(data: dict, *, encoder=None) -> dict:
+def run(data: dict, *, encoder=None, threshold=None, provider_config=None, trust_provider_code=False,
+        allow_provider_network=False, trust_local_model_code=False) -> dict:
     """Search caller-authorized documents and return candidate locations without document text."""
     required = {"documents", "query", "as_of"}
     _require(type(data) is dict and required <= data.keys() <= required | {"audience", "grants"})
@@ -392,9 +406,19 @@ def run(data: dict, *, encoder=None) -> dict:
     query.encode("utf-8")
     documents = _documents(data["documents"])
     view, positions = _snapshot(documents, data["as_of"], data.get("audience", "owner"), data.get("grants", ()))
-    sources = _source_rows(documents, query, encoder)
+    permissions = (trust_provider_code, allow_provider_network, trust_local_model_code)
+    _require(all(type(flag) is bool for flag in permissions))
+    if provider_config is not None:
+        _require(encoder is None and threshold is None)
+        encoder, threshold = providers.create(provider_config, trust_provider_code=trust_provider_code,
+                                              allow_provider_network=allow_provider_network,
+                                              trust_local_model_code=trust_local_model_code)
+    else:
+        _require(not any(permissions) and (threshold is None or encoder is not None))
+        threshold = THRESHOLD if threshold is None else providers.validate_threshold(threshold)
+    sources = _source_rows(documents, query, encoder, threshold)
     locations = {(row["source"], row["line"]): row for row in sources}
-    for rank, (source, line) in enumerate(_card_rows(view, positions, query, encoder), 1):
+    for rank, (source, line) in enumerate(_card_rows(view, positions, query, encoder, threshold), 1):
         row = locations.setdefault((source, line), {"source": source, "line": line, "source_rank": None,
                                                     "card_rank": None})
         row["card_rank"] = rank

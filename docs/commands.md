@@ -1,8 +1,8 @@
-# Command guide for 0.1.0
+# Command guide for 0.2.0
 
 Use `genesis-cortex COMMAND` or `python -m genesis_cortex COMMAND`. Send one UTF-8 JSON object on stdin, up to 64 MiB. Duplicate keys and non-finite numbers are invalid. Parse stdout only on exit code 0. Exit code 2 indicates command syntax errors and 1 indicates a rejected request or failed operation. `demo` takes no input and uses synthetic data.
 
-The equivalent Python call is `run(command, data, *, confirm=None, encoder=None)` from `genesis_cortex`. It returns a dictionary. Pass JSON-compatible values and handle `ValueError` for invalid requests. Use `encoder` only for `search`. See [both callers](../examples/caller.py).
+The equivalent Python entry point is `genesis_cortex.run(command, data, ...)`. It returns a dictionary. Pass JSON-compatible values and handle `ValueError` for invalid requests. Use `confirm` with a write preview. The `search` command also accepts `--provider-config FILE`, or `provider_config` in Python. The configuration and permission flags are separate from the request JSON. Existing callers can still pass a Python `encoder` or use the Jina CLI options. [Provider configuration](providers.md) · [Python and CLI example](../examples/caller.py)
 
 ## Write a note
 

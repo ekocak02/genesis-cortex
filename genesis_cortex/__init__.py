@@ -3,7 +3,7 @@
 import json
 
 
-__version__ = "0.1.0"
+__version__ = "0.2.0"
 __all__ = ["__version__", "run"]
 
 _WRITES = ("route", "add", "batch")
@@ -13,14 +13,20 @@ _CONFIRMABLE = ("add", "batch", *_LIFECYCLE)
 _COMMANDS = (*_WRITES, *_LIFECYCLE, *_READS, "search", "demo")
 
 
-def run(command: str, data: dict, *, confirm: str | None = None, encoder=None) -> dict:
+def run(command: str, data: dict, *, confirm: str | None = None, encoder=None,
+        threshold: float | None = None, provider_config: dict | None = None, trust_provider_code: bool = False,
+        allow_provider_network: bool = False, trust_local_model_code: bool = False) -> dict:
     """Run a Cortex command on caller-supplied data without accessing a profile."""
     if command not in _COMMANDS or not isinstance(data, dict):
         raise ValueError("Invalid command or data")
     if confirm is not None and command not in _CONFIRMABLE:
         raise ValueError("This command does not accept confirmation")
-    if encoder is not None and command != "search":
-        raise ValueError("Only search accepts an encoder")
+    permissions = (trust_provider_code, allow_provider_network, trust_local_model_code)
+    if not all(type(flag) is bool for flag in permissions):
+        raise ValueError("Encoder permissions must be booleans")
+    if command != "search" and (encoder is not None or threshold is not None or provider_config is not None
+                                or any(permissions)):
+        raise ValueError("Only search accepts encoder settings")
 
     if command in _WRITES:
         from . import writes
@@ -33,7 +39,9 @@ def run(command: str, data: dict, *, confirm: str | None = None, encoder=None) -
         return context.run(command, data)
     if command == "search":
         from . import retrieval
-        return retrieval.run(data) if encoder is None else retrieval.run(data, encoder=encoder)
+        return retrieval.run(data, encoder=encoder, threshold=threshold, provider_config=provider_config,
+                             trust_provider_code=trust_provider_code, allow_provider_network=allow_provider_network,
+                             trust_local_model_code=trust_local_model_code)
     if data:
         raise ValueError("The demo takes no input")
     return _demo()
