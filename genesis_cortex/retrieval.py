@@ -345,6 +345,9 @@ def _semantic(texts, query, encoder, threshold):
     passages = _vectors(encoder, texts, "passage: ")
     incoming, = _vectors(encoder, [query], "query: ")
     _require(len(incoming) == len(passages[0]))
+    if threshold == 1.0:
+        # Rounding can put identical vectors below 1 or nearly identical vectors at 1.
+        return [index for index, passage in enumerate(passages) if passage == incoming]
     scores = [max(-1, min(1, fsum(a * b for a, b in zip(passage, incoming, strict=True)))) for passage in passages]
     return [index for index in sorted(range(len(scores)), key=lambda i: -scores[i]) if scores[index] >= threshold]
 

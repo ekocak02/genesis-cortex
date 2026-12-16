@@ -61,6 +61,15 @@ class RetrievalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.search(docs, encoder=Encoder(lambda text: [0, 0]))
 
+    def test_exact_threshold_only_matches_identical_normalized_vectors(self):
+        for exact, nearby in (([1, 1], [1, 1.000001]), ([1, 0], [1, 1e-10])):
+            with self.subTest(exact=exact):
+                encoder = Encoder(lambda text: nearby if "nearby" in text else exact)
+                request = {"documents": {"one": "Exact passage.", "two": "A nearby passage."},
+                           "query": "greenhouse filter", "as_of": "2026-02-01"}
+                result = retrieval.run(request, encoder=encoder, threshold=1.0)
+                self.assertEqual([row["source"] for row in result["locations"]], ["one"])
+
     def test_permissions_and_inactive_records_are_filtered_before_encoding(self):
         docs = {"guide": "Plain preauthorized text.\n" + fenced(
             record("public", "Shared mesh filter."), record("private", "Private sentinel", scope="owner"),
