@@ -6,10 +6,12 @@ from hmac import compare_digest
 import json
 import re
 
-from . import decisions, notes
+from . import decisions, notes, retrieval
 
 
 _LINES = re.compile(r"([^\r\n]*)(\r\n|\n|\r|$)")
+# JSON already escapes ASCII controls. These also split a physical line in str.splitlines().
+_LINE_ESCAPES = str.maketrans({"\x85": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029"})
 _APPROVAL = re.compile(r"[0-9a-f]{64}")
 _SCOPES = ("owner", "shared")
 _RELATIONS = ("links", "conflicts", "revisit")
@@ -88,6 +90,21 @@ def _record_key(record):
     return record["scope"], record["kind"], decisions.fold(record.get("topic", "")), _normalize(record["text"])
 
 
+def _check_duplicate(row, before):
+    key = _record_key(row)
+    duplicates = {old["id"] for old in before.records.values() if _record_key(old) == key}
+    # Closing a promise can preserve its wording, but cannot absorb unrelated copies.
+    predecessor = before.records.get(row.get("supersedes"))
+    if (row["kind"] == "promise" and row.get("done") and predecessor is not None
+            and not predecessor.get("done")):
+        ancestor = predecessor["id"]
+        while ancestor is not None:
+            duplicates.discard(ancestor)
+            ancestor = before.parent.get(ancestor)
+    if row["id"] in before.records or duplicates:
+        raise ValueError("Duplicate Cortex record")
+
+
 def _prepare_add(markdown, proposal, scope, date, origin):
     if type(markdown) is not str or len(markdown) > notes.MAX_TEXT_CHARS:
         raise ValueError("Valid UTF-8 Markdown is required")
@@ -104,13 +121,16 @@ def _prepare_add(markdown, proposal, scope, date, origin):
     position, eol = _insertion(markdown)
     row = dict(proposal, scope=scope, date=date)
     decisions.validate(dict(row, source=source), scoped=True)
-    key = _record_key(row)
-    if row["id"] in before.records or any(_record_key(old) == key for old in before.records.values()):
-        raise ValueError("Duplicate Cortex record")
+    _check_duplicate(row, before)
 
     line = json.dumps(row, ensure_ascii=False, allow_nan=False, sort_keys=True, separators=(",", ":"))
+    line = line.translate(_LINE_ESCAPES)
     result = markdown[:position] + line + eol + markdown[position:]
-    after = decisions.snapshot(notes.request(notes.parse(result, source), date))
+    _, _, visible = retrieval._scan(result)
+    records = notes.parse_numbered(result, source)
+    if records != notes.parse_numbered(visible, source):
+        raise ValueError("Cortex records must be in a visible block")
+    after = decisions.snapshot(notes.request([record for _, record in records], date))
     _verify_relations(row, before, after)
     binding = ["cortex-add-v1", revision, scope, date, origin, _digest(result)]
     return _Addition(line, origin, _digest(json.dumps(binding))), result

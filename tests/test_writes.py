@@ -1,7 +1,7 @@
 import json
 import unittest
 
-from genesis_cortex import notes, writes
+from genesis_cortex import notes, run, writes
 
 
 DAY = "2026-12-15"
@@ -107,6 +107,55 @@ class WriteTests(unittest.TestCase):
                          EMPTY.replace("```cortex\n", "   ```cortex\n")):
             with self.subTest(markdown=markdown), self.assertRaises(ValueError):
                 writes.run("add", add(markdown))
+
+    def test_hidden_write_targets_never_receive_approval(self):
+        for markdown in ("<!--\n" + EMPTY + "-->", "---\n" + EMPTY, "%%\n" + EMPTY + "%%"):
+            with self.subTest(markdown=markdown):
+                with self.assertRaises(ValueError):
+                    writes.run("add", add(markdown))
+                with self.assertRaises(ValueError):
+                    writes.run("route", route(markdown))
+                candidate = {"proposal": proposal(), "scope": "owner", "date": DAY}
+                batch = writes.run("batch", dict(markdown=markdown, candidates=[candidate], selected=[]))
+                self.assertEqual(batch["drafts"], [None])
+                self.assertIsNone(batch["approval"])
+        request = add("---\ntitle: Garden\n---\n" + EMPTY, scope="shared")
+        approval = writes.run("add", request)["approval"]
+        result = writes.run("add", request, confirm=approval)
+        found = run("search", dict(documents={"garden": result["markdown"]}, query="rain gauge", as_of=DAY))
+        self.assertEqual(found["locations"][0]["card_rank"], 1)
+
+    def test_unicode_breaks_round_trip_without_losing_prior_records(self):
+        first = proposal("old", "Inspect thermometer", scope="shared", date=DAY)
+        for separator in ("\u0085", "\u2028", "\u2029"):
+            with self.subTest(separator=ascii(separator)):
+                text = "Greenhouse" + separator + "filter"
+                request = add(note(first), scope="shared", proposal=proposal(text=text, reason=text))
+                approval = writes.run("add", request)["approval"]
+                markdown = writes.run("add", request, confirm=approval)["markdown"]
+                self.assertNotIn(separator, markdown)
+                rows = notes.parse_numbered(markdown, "garden")
+                self.assertEqual([number for number, _ in rows], [4, 5])
+                self.assertEqual((rows[1][1]["text"], rows[1][1]["reason"]), (text, text))
+                for query, line in (("inspect thermometer", 4), ("greenhouse filter", 5)):
+                    found = run("search", dict(documents={"garden": markdown}, query=query, as_of=DAY))
+                    self.assertEqual(found["locations"][0]["line"], line)
+
+    def test_promise_completion_can_keep_text_without_allowing_duplicates(self):
+        promise = proposal("check", "Inspect filter", kind="promise", date="2026-12-14", scope="shared", due=DAY)
+        done = proposal("complete", promise["text"], kind="promise", supersedes="check", done=True)
+        request = add(note(promise), scope="shared", proposal=done)
+        approval = writes.run("add", request)["approval"]
+        markdown = writes.run("add", request, confirm=approval)["markdown"]
+        state = run("observe", dict(documents={"garden": markdown}, today=DAY))["state"]
+        self.assertEqual([event["type"] for event in state["signals"]], ["superseded"])
+        for invalid in (dict(done, done=False), dict(done, id="check"), dict(done, supersedes="missing"),
+                        proposal("copy", promise["text"], kind="promise", done=True)):
+            with self.subTest(invalid=invalid), self.assertRaises(ValueError):
+                writes.run("add", dict(request, proposal=invalid))
+        unrelated = dict(promise, id="other")
+        with self.assertRaises(ValueError):
+            writes.run("add", dict(request, markdown=note(promise, unrelated)))
 
     def test_batch_only_applies_selected_drafts_in_order(self):
         first = {"date": DAY, "scope": "owner", "proposal": proposal("first")}
