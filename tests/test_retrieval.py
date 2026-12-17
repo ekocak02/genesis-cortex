@@ -118,6 +118,36 @@ class RetrievalTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.search(docs, audience="worker:p", grants=["old", "old"])
 
+    def test_oversized_source_keeps_physical_position_outside_evidence(self):
+        position = {"source": "guide", "line": 2}
+        for size in (4900, 5000, 5001, 6000):
+            with self.subTest(size=size):
+                line = "mesh filter " + "x" * (size - 12)
+                docs = {"guide": "\n" + line}
+                result = self.search(docs, "mesh filter")
+                if size <= 5000:
+                    self.assertEqual(result["locations"], [dict(position, source_rank=1, card_rank=None)])
+                    self.assertNotIn("first_oversized_source", result)
+                else:
+                    self.assertEqual(result, {"action": "no_evidence", "locations": [],
+                                              "first_oversized_source": position})
+                    self.assertEqual(self.search(docs, "bicycle"), {"action": "no_evidence", "locations": []})
+
+    def test_oversized_context_warns_only_for_current_prose(self):
+        request = {"documents": {"guide": "mesh filter " + "x" * 5500}, "query": "mesh", "today": "2026-02-01"}
+        result = context.run("context", request)
+        self.assertEqual(result["warnings"], ["source-line-too-long"])
+        self.assertEqual(result["status"], "review")
+        self.assertEqual(context.run("context", dict(request, as_of="2026-01-01"))["warnings"], [])
+
+    def test_oversized_semantic_hit_does_not_hide_shorter_evidence(self):
+        docs = {"guide": "mesh filter " + "x" * 5500 + "\n\nmesh screen"}
+        encoder = Encoder(lambda text: [1, 0] if "mesh" in text else [0, 1])
+        result = self.search(docs, "mesh", encoder=encoder)
+        self.assertIn("mesh filter", encoder.calls[0][1][0])
+        self.assertEqual(result["locations"], [{"source": "guide", "line": 3, "source_rank": 1, "card_rank": None}])
+        self.assertEqual(result["first_oversized_source"], {"source": "guide", "line": 1})
+
     def test_enforces_line_character_and_card_budgets(self):
         many = {"guide": "\n".join(f"mesh filter context {index:02d}" for index in range(65))}
         self.assertEqual(len(self.search(many, "mesh filter")["locations"]), 40)

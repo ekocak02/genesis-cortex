@@ -129,6 +129,8 @@ def _context(data):
     if not historical and documents:
         try:
             result = retrieval.run({"documents": documents, "query": query, "as_of": today, **scope})
+            if "first_oversized_source" in result:
+                warnings.append("source-line-too-long")
             candidates = [item for item in result["locations"] if item["source_rank"] is not None]
         except ValueError:
             warnings.append("source-unavailable")

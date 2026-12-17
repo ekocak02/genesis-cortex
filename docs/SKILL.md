@@ -28,4 +28,4 @@ For a shared document, send an object like this to `genesis-cortex search`.
 {"documents":{"garden":"The greenhouse filter uses a mesh screen."},"query":"greenhouse filter","as_of":"2026-04-04","audience":"shared"}
 ```
 
-If the action is `inspect_sources`, inspect the returned locations in that document version. For `no_evidence`, report that the search produced no supporting location.
+If the action is `inspect_sources`, inspect the returned locations in that document version. For `no_evidence`, report that the search produced no supporting location. If `first_oversized_source` is present, flag the skipped line for review. A current `context` request reports this as `source-line-too-long`.

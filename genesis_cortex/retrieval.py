@@ -375,14 +375,17 @@ def _source_rows(documents, query, encoder, threshold):
     else:
         ranked = _semantic(texts, _restore(query, passages), encoder, threshold)
     picked, length = [], 0
+    first_oversized = None
     for source, number in dict.fromkeys(ref for index in ranked for ref in passages[index][1]):
         size = len(documents[source][0][number - 1])
+        if size > MAX_CHARS and first_oversized is None:
+            first_oversized = {"source": source, "line": number}
         if length + size <= MAX_CHARS:
             picked.append({"source": source, "line": number, "source_rank": len(picked) + 1, "card_rank": None})
             length += size
             if len(picked) == MAX_LINES:
                 break
-    return picked
+    return picked, first_oversized
 
 
 def _card_rows(view, positions, query, encoder, threshold):
@@ -419,10 +422,13 @@ def run(data: dict, *, encoder=None, threshold=None, provider_config=None, trust
     else:
         _require(not any(permissions) and (threshold is None or encoder is not None))
         threshold = THRESHOLD if threshold is None else providers.validate_threshold(threshold)
-    sources = _source_rows(documents, query, encoder, threshold)
+    sources, first_oversized = _source_rows(documents, query, encoder, threshold)
     locations = {(row["source"], row["line"]): row for row in sources}
     for rank, (source, line) in enumerate(_card_rows(view, positions, query, encoder, threshold), 1):
         row = locations.setdefault((source, line), {"source": source, "line": line, "source_rank": None,
                                                     "card_rank": None})
         row["card_rank"] = rank
-    return {"action": "inspect_sources" if locations else "no_evidence", "locations": list(locations.values())}
+    result = {"action": "inspect_sources" if locations else "no_evidence", "locations": list(locations.values())}
+    if first_oversized is not None:
+        result["first_oversized_source"] = first_oversized
+    return result

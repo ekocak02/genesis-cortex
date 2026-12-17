@@ -25,8 +25,8 @@ Supply `documents` as an object mapping logical source IDs such as `garden` to M
 
 | Command | Other inputs | Result |
 | --- | --- | --- |
-| `search` | `query`, `as_of` | `action` is `inspect_sources` or `no_evidence`. Each location has `source`, one-based `line`, `source_rank` and `card_rank`. An absent rank is null. |
-| `context` | `query`, `today`, optional `as_of` | Inspect `cards`, `candidates`, `warnings` and `status`. Historical requests exclude current prose candidates. |
+| `search` | `query`, `as_of` | `action` is `inspect_sources` or `no_evidence`. Each location has `source`, one-based `line`, `source_rank` and `card_rank`. An absent rank is null. When selection encounters a ranked passage containing a physical line over 5,000 characters (including its line ending), `first_oversized_source` identifies the first such skipped line by `source` and one-based `line`. This diagnostic can accompany either action. Only pass `locations` to `verify`. |
+| `context` | `query`, `today`, optional `as_of` | Inspect `cards`, `candidates`, `warnings` and `status`. A skipped oversized line triggers `source-line-too-long` and `review`. Historical requests exclude current prose candidates. |
 | `observe` | `today`, optional `previous` | Returns `state`, change `events` and a `night` report. Supply the prior `state` as `previous` for the next comparison. |
 | `morning` | `today`, `night` from observe | Returns `status`, `text`, `shown` and `unmatched`. Keep the same audience and grants across calls. |
 | `verify` | `locations` from search, `claims` with `source`, `line` and `quote` | Check `status` for `quote_verified`, `review` or `no_evidence`. Use the same document snapshot for both calls. |
@@ -39,7 +39,7 @@ The host chooses the exact Markdown document, date and scope. `route` takes `mar
 | --- | --- | --- |
 | `add` | `markdown`, `proposal`, `scope`, `date`, `origin` (`user` or `agent`) | Updated `markdown` |
 | `batch` | `markdown`, `candidates` (1–20 objects with `proposal`, `scope`, `date`), `selected` (distinct one-based indexes) | Updated `markdown` for the selected drafts |
-| `forget` | `markdown`, `date`, `id` or an existing `state` and `id` | Reduced `state` and private `archive` |
+| `forget` | `markdown`, `date`, `id` or an existing `state` and `id` | Reduced `state` and private `archive`. The complete prior state remains in `archive.before` for recovery. |
 | `restore` | Matching `state` and `archive` from forget | The restored state itself |
 
 First omit confirmation. Inspect the draft or preview and its `approval`. Agent drafts show a hypothesis until confirmation applies the proposed target kind. An empty batch selection has no approval. Forget rejects the last record and records with relationships. Restore requires the matching reduced state.

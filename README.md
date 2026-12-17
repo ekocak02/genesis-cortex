@@ -6,6 +6,8 @@ For example, a team decides to borrow a pump because delivery takes ten days. Th
 
 GENESIS is the umbrella for independently deployable components. Cortex runs on its own. It requires no sibling repository, agent host or shared service.
 
+**Before sharing notes**, supply only Markdown prose the reader may see. Cortex has no per-line permissions for prose. Set the audience explicitly (the default is `owner`) and keep separate `observe` state per authorized view. Incomplete worker grants can hide a replacement chain. [Access and history](docs/architecture.md)
+
 ## Run it locally
 
 Use Python 3.11 or newer. The core CLI runs from this checkout with the Python standard library. The examples use synthetic data and need no model, account or network connection.
