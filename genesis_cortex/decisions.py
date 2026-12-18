@@ -97,6 +97,10 @@ def visible_records(records, caller, as_of, *, legacy):
     return visible
 
 
+class MultipleSuccessors(ValueError):
+    """A visible predecessor has more than one replacement."""
+
+
 def timeline(records, as_of, *, legacy=False):
     """Validate the graph and map each historical record to its tip as of the date."""
     parent = {}
@@ -118,7 +122,8 @@ def timeline(records, as_of, *, legacy=False):
                 continue
         if not legacy:
             require(previous['kind'] == row['kind'] and previous['date'] <= row['date'])
-        require(old not in replaced)
+        if old in replaced:
+            raise MultipleSuccessors('Invalid request: multiple successors')
         replaced.add(old)
         parent[key] = old
 

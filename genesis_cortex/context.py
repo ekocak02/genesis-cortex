@@ -119,8 +119,10 @@ def _context(data):
     cards = []
     try:
         snapshot, positions = retrieval.record_snapshot(documents, day, **scope)
-    except ValueError:
+    except ValueError as exc:
         warnings.append("invalid-records")
+        if isinstance(exc, decisions.MultipleSuccessors):
+            warnings.append("multiple-successors")
         if not historical:
             documents = _plain_documents(documents)
     else:
@@ -292,11 +294,13 @@ def _position(row):
 
 
 def _verify(data):
-    _check_fields(data, ("documents", "locations", "claims"))
+    _check_fields(data, ("documents", "locations", "claims"), ("snapshot_sha256",))
     review = {"status": "review", "locations": []}
     try:
         documents = _documents(data["documents"])
     except ValueError:
+        return review
+    if "snapshot_sha256" in data and data["snapshot_sha256"] != retrieval.snapshot_sha256(documents):
         return review
     locations, claims = data["locations"], data["claims"]
     if not isinstance(locations, list) or len(locations) > MAX_LOCATIONS or not isinstance(claims, list):

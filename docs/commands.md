@@ -25,11 +25,34 @@ Supply `documents` as an object mapping logical source IDs such as `garden` to M
 
 | Command | Other inputs | Result |
 | --- | --- | --- |
-| `search` | `query`, `as_of` | `action` is `inspect_sources` or `no_evidence`. Each location has `source`, one-based `line`, `source_rank` and `card_rank`. An absent rank is null. When selection encounters a ranked passage containing a physical line over 5,000 characters (including its line ending), `first_oversized_source` identifies the first such skipped line by `source` and one-based `line`. This diagnostic can accompany either action. Only pass `locations` to `verify`. |
+| `search` | `query`, `as_of` | `action` is `inspect_sources` or `no_evidence`. Each location has `source`, one-based `line`, `source_rank` and `card_rank`. An absent rank is null. When selection encounters a ranked passage containing a physical line over 5,000 characters (including its line ending), `first_oversized_source` identifies the first such skipped line by `source` and one-based `line`. This diagnostic can accompany either action. Never pass the skipped line as evidence. |
 | `context` | `query`, `today`, optional `as_of` | Inspect `cards`, `candidates`, `warnings` and `status`. A skipped oversized line triggers `source-line-too-long` and `review`. Historical requests exclude current prose candidates. |
 | `observe` | `today`, optional `previous` | Returns `state`, change `events` and a `night` report. Supply the prior `state` as `previous` for the next comparison. |
 | `morning` | `today`, `night` from observe | Returns `status`, `text`, `shown` and `unmatched`. Keep the same audience and grants across calls. |
 | `verify` | `locations` from search, `claims` with `source`, `line` and `quote` | Check `status` for `quote_verified`, `review` or `no_evidence`. Use the same document snapshot for both calls. |
+
+### Optional search controls
+
+For an owner search, set `pin_snapshot` to true and keep the returned `snapshot_sha256` with the original locations in the trusted host. Pass both to `verify`. A missing result field should stop a pinned workflow.
+
+```python
+from genesis_cortex import run
+
+docs = {"memo": "Price 41"}
+found = run("search", dict(documents=docs, query="price", as_of="2026-12-15",
+                           pin_snapshot=True, max_document_chars=100000, max_encoder_texts=0))
+result = run("verify", dict(documents=docs, locations=found["locations"],
+                            snapshot_sha256=found["snapshot_sha256"],
+                            claims=[dict(source="memo", line=1, quote="41")]))
+```
+
+The digest covers all source names and exact strings including line endings, serialized as UTF-8 JSON with sorted keys, compact separators and `ensure_ascii=False`. A malformed or mismatched pin returns `review` with no locations. Without the field, verification only checks literal quotes at supplied locations. The digest does not authenticate the request, date, audience or locations. Keep it private. Filtered searches reject pinning to avoid exposing changes to hidden records. For those searches the host must retain the same immutable input.
+
+Both search limits accept nonnegative integers. `max_document_chars` bounds the sum of document body lengths before Markdown scanning. `max_encoder_texts` reserves every passage and eligible card plus one query for each nonempty group of prose, decisions and other eligible cards. This includes the last group even if ranking might skip it. Lexical search uses zero encoder inputs. Exceeding either limit rejects the request before encoding. Neither limit measures tokens, transport retries or the size of JSON before parsing.
+
+### Branching history
+
+When `context` reports `review` with `invalid-records` and `multiple-successors`, all decision cards are withheld. Check for records naming the same predecessor in `supersedes`, including successors after the requested date. Review the authorized source history before correcting any records. The worker view may exclude future or ungranted records and cannot establish that the full graph is valid.
 
 ## Preview and confirm
 

@@ -2,7 +2,9 @@
 
 from collections import defaultdict
 from collections.abc import Mapping, Set
+from hashlib import sha256
 from html import unescape
+import json
 from math import fsum, hypot, isfinite
 from numbers import Real
 import re
@@ -191,6 +193,12 @@ def valid_source_name(value) -> bool:
     return type(value) is str and bool(_NAME.fullmatch(value))
 
 
+def snapshot_sha256(documents):
+    """Fingerprint the full owner input, including exact line endings."""
+    payload = json.dumps(documents, sort_keys=True, ensure_ascii=False, separators=(",", ":"))
+    return sha256(payload.encode("utf-8")).hexdigest()
+
+
 def _documents(documents):
     _require(type(documents) is dict and all(valid_source_name(name) for name in documents))
     return {name: _scan(markdown) for name, markdown in sorted(documents.items())}
@@ -367,8 +375,7 @@ def _lexical(texts, query, *, minimum=1, alpha=False):
     return [row[2] for row in sorted(ranked)]
 
 
-def _source_rows(documents, query, encoder, threshold):
-    passages = list(_passages(documents))
+def _source_rows(documents, passages, query, encoder, threshold):
     texts = [text for text, _ in passages]
     if encoder is None:
         ranked = _lexical(texts, query)
@@ -388,17 +395,16 @@ def _source_rows(documents, query, encoder, threshold):
     return picked, first_oversized
 
 
-def _card_rows(view, positions, query, encoder, threshold):
-    def rank(kinds):
-        keys = [key for key in sorted(view.alerts) if view.records[key]["kind"] in kinds]
+def _card_rows(view, positions, groups, query, encoder, threshold):
+    def rank(keys):
         texts = ["\n".join(view.records[key].get(field, "") for field in CARD_FIELDS).strip() for key in keys]
         semantic = _semantic(texts, query, encoder, threshold) if encoder is not None else []
         lexical = [] if semantic else _lexical(texts, query, minimum=2, alpha=True)
         return [positions[keys[index]] for index in semantic or lexical]
 
-    selected = rank({"decision"})[:MAX_CARDS]
+    selected = rank(groups[0])[:MAX_CARDS]
     if len(selected) < MAX_CARDS:
-        selected += rank(EXTRA_KINDS)[:MAX_CARDS - len(selected)]
+        selected += rank(groups[1])[:MAX_CARDS - len(selected)]
     return selected
 
 
@@ -406,12 +412,32 @@ def run(data: dict, *, encoder=None, threshold=None, provider_config=None, trust
         allow_provider_network=False, trust_local_model_code=False) -> dict:
     """Search caller-authorized documents and return candidate locations without document text."""
     required = {"documents", "query", "as_of"}
-    _require(type(data) is dict and required <= data.keys() <= required | {"audience", "grants"})
+    optional = {"audience", "grants", "pin_snapshot", "max_document_chars", "max_encoder_texts"}
+    _require(type(data) is dict and required <= data.keys() <= required | optional)
+    pin = data.get("pin_snapshot", False)
+    _require(type(pin) is bool and (not pin or data.get("audience", "owner") == "owner"))
+    for field in ("max_document_chars", "max_encoder_texts"):
+        if field in data:
+            _require(type(data[field]) is int and data[field] >= 0)
+    if "max_document_chars" in data:
+        raw = data["documents"]
+        _require(type(raw) is dict and all(type(body) is str for body in raw.values()))
+        if sum(map(len, raw.values())) > data["max_document_chars"]:
+            raise ValueError("Exceeded max_document_chars")
     query = data["query"]
     _require(type(query) is str and 0 < len(query) <= 512 and query.strip() and "\0" not in query)
     query.encode("utf-8")
     documents = _documents(data["documents"])
     view, positions = _snapshot(documents, data["as_of"], data.get("audience", "owner"), data.get("grants", ()))
+    digest = snapshot_sha256(data["documents"]) if pin else None
+    passages = list(_passages(documents))
+    groups = [[key for key in sorted(view.alerts) if view.records[key]["kind"] in kinds]
+              for kinds in ({"decision"}, EXTRA_KINDS)]
+    if "max_encoder_texts" in data and (encoder is not None or provider_config is not None):
+        # Reserve each possible batch and its query before initializing a provider.
+        count = sum(len(batch) + 1 for batch in (passages, *groups) if batch)
+        if count > data["max_encoder_texts"]:
+            raise ValueError("Exceeded max_encoder_texts")
     permissions = (trust_provider_code, allow_provider_network, trust_local_model_code)
     _require(all(type(flag) is bool for flag in permissions))
     if provider_config is not None:
@@ -422,13 +448,15 @@ def run(data: dict, *, encoder=None, threshold=None, provider_config=None, trust
     else:
         _require(not any(permissions) and (threshold is None or encoder is not None))
         threshold = THRESHOLD if threshold is None else providers.validate_threshold(threshold)
-    sources, first_oversized = _source_rows(documents, query, encoder, threshold)
+    sources, first_oversized = _source_rows(documents, passages, query, encoder, threshold)
     locations = {(row["source"], row["line"]): row for row in sources}
-    for rank, (source, line) in enumerate(_card_rows(view, positions, query, encoder, threshold), 1):
+    for rank, (source, line) in enumerate(_card_rows(view, positions, groups, query, encoder, threshold), 1):
         row = locations.setdefault((source, line), {"source": source, "line": line, "source_rank": None,
                                                     "card_rank": None})
         row["card_rank"] = rank
     result = {"action": "inspect_sources" if locations else "no_evidence", "locations": list(locations.values())}
+    if pin:
+        result["snapshot_sha256"] = digest
     if first_oversized is not None:
         result["first_oversized_source"] = first_oversized
     return result
