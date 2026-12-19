@@ -15,7 +15,7 @@ Use one exact fenced block and one JSON object per record. Ordinary prose can ap
 ````
 
 - Require `id`, `kind`, `text`, `scope` and `date`. Use unique ASCII IDs with letters, digits, underscores or hyphens. Dates use `YYYY-MM-DD`. The caller supplies the source ID separately.
-- Kinds are `decision`, `fact`, `observation`, `promise` and `hypothesis`. Write operations accept `owner` and `shared` scopes. Audience-aware reads also support `project:<id>`.
+- Kinds are `decision`, `fact`, `observation`, `promise` and `hypothesis`. Write scopes are `owner`, `shared` and `project:<id>`. Use the exact project name from the read audience, for example `project:garden`. The name must be nonempty and contain no whitespace, colon or NUL. A `worker:<id>` audience cannot be a write scope.
 - Optional strings include `reason`, `topic` and `outcome`. Use `alternatives` for a list of strings, `until` and `due` for dates, and `done` for a boolean.
 - `supersedes` names a predecessor. `links`, `conflicts` and `revisit` are lists of record IDs. The [garden note](../examples/garden.md) demonstrates a decision tied to a changing fact.
 
@@ -68,6 +68,10 @@ The host chooses the exact Markdown document, date and scope. `route` takes `mar
 | `batch` | `markdown`, `candidates` (1–20 objects with `proposal`, `scope`, `date`), `selected` (distinct one-based indexes) | Updated `markdown` for the selected drafts |
 | `forget` | `markdown`, `date`, `id` or an existing `state` and `id` | Reduced `state` and private `archive`. The complete prior state remains in `archive.before` for recovery. |
 | `restore` | Matching `state` and `archive` from forget | The restored state itself |
+
+For a project write, set the trusted top-level `scope` to `project:garden` in `route` or `add`, or use that scope on each applicable batch candidate. A candidate's own scope hint cannot override the route. An explicit proposal scope must match the selected scope. Changing projects requires a new preview. Project records can refer to shared records or their own project. They can replace only records in the same project. Shared writes cannot refer to project records.
+
+Keep write inputs, results, lifecycle state and archives private to the trusted host. They include the full document across scopes. Use audience-aware reads to share results, and authorize ordinary prose separately. Python callers parsing full mixed notes with `notes.parse`, `notes.parse_numbered` or `notes.request` must opt in with `allow_projects=True`.
 
 First omit confirmation. Inspect the draft or preview and its `approval`. Agent drafts show a hypothesis until confirmation applies the proposed target kind. An empty batch selection has no approval. Forget rejects the last record and records with relationships. Restore requires the matching reduced state.
 

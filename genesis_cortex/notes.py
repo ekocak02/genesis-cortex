@@ -1,4 +1,4 @@
-"""Parse owner and shared records from fenced Cortex notes."""
+"""Parse scoped records from fenced Cortex notes."""
 
 import json
 import re
@@ -17,10 +17,24 @@ class InvalidRecords(ValueError):
     """Incomplete history must not be interpreted as a valid decision set."""
 
 
-def request(rows, day):
+def _validate_scope(value, allow_projects):
+    if value in ("owner", "shared"):
+        return
+    if allow_projects:
+        try:
+            decisions.scope(value)
+            return
+        except ValueError:
+            pass
+    raise InvalidRecords("Invalid Cortex scope")
+
+
+def request(rows, day, *, allow_projects=False):
     decisions.day(day)
-    if any(not isinstance(r, dict) or r.get("scope") not in ("owner", "shared") for r in rows):
-        raise InvalidRecords("Invalid Cortex scope")
+    if type(allow_projects) is not bool:
+        raise InvalidRecords("Invalid project scope option")
+    for row in rows:
+        _validate_scope(row.get("scope") if isinstance(row, dict) else None, allow_projects)
     return dict(version=1, as_of=day, query="", records=rows, scope="owner")
 
 
@@ -45,9 +59,9 @@ def _invalid_constant(_):
     raise InvalidRecords("Invalid JSON constant")
 
 
-def parse(text: str, source: str) -> list[dict]:
+def parse(text: str, source: str, *, allow_projects: bool = False) -> list[dict]:
     """Read exact Cortex fences, with one JSON object per interior line."""
-    return [record for _, record in parse_numbered(text, source)]
+    return [record for _, record in parse_numbered(text, source, allow_projects=allow_projects)]
 
 
 def parse_numbered(text: str, source: str, *, allow_projects: bool = False) -> list[tuple[int, dict]]:
@@ -76,13 +90,10 @@ def parse_numbered(text: str, source: str, *, allow_projects: bool = False) -> l
                 raise InvalidRecords(f"Invalid Cortex JSON at line {number}") from None
             if not isinstance(record, dict) or not REQUIRED <= record.keys() <= REQUIRED | OPTIONAL:
                 raise InvalidRecords(f"Invalid Cortex fields at line {number}")
-            if record["scope"] not in ("owner", "shared"):
-                if not allow_projects:
-                    raise InvalidRecords(f"Invalid Cortex scope at line {number}")
-                try:
-                    decisions.scope(record["scope"])
-                except ValueError:
-                    raise InvalidRecords(f"Invalid Cortex scope at line {number}") from None
+            try:
+                _validate_scope(record["scope"], allow_projects)
+            except InvalidRecords:
+                raise InvalidRecords(f"Invalid Cortex scope at line {number}") from None
             records.append((number, dict(record, source=source)))
         elif match := FENCE.match(line):
             marker, info = match.groups()

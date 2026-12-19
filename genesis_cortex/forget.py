@@ -91,9 +91,9 @@ def _night(view, date):
 def _document(text, date):
     if type(text) is not str or type(date) is not str:
         raise ValueError("Markdown and date must be strings")
-    numbered = notes.parse_numbered(text, "markdown")
+    numbered = notes.parse_numbered(text, "markdown", allow_projects=True)
     rows = [row for _, row in numbered]
-    view = decisions.snapshot(notes.request(rows, date))
+    view = decisions.snapshot(notes.request(rows, date, allow_projects=True))
     locations = _locations(text, numbered)
     if not rows:
         raise ValueError("A Cortex document must contain at least one record")

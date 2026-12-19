@@ -50,6 +50,32 @@ class TransferTests(unittest.TestCase):
         self.assertEqual((report["missing"], report["extra"], report["duplicates"]),
                          (["r0", "r1"], ["other"], ["r2"]))
 
+    def test_project_binding_and_lifecycle(self):
+        row = item()
+        row["proposal"]["scope"] = "project:wind"
+        draft, = self.store.preview([row])
+        self.assertEqual(draft["record"]["scope"], "project:wind")
+        changed = dict(row, proposal=dict(row["proposal"], scope="project:rain"))
+        with self.assertRaises(ValueError):
+            self.store.apply(changed, draft["binding"])
+        self.assertEqual(self.calls, [])
+        self.authority = lambda _: None
+        with self.assertRaises(ValueError):
+            self.store.apply(row, draft["binding"])
+        self.assertEqual(self.open().snapshot()["mapping"], {})
+        self.authority = self.accept
+        self.assertEqual(self.store.apply(row, draft["binding"]), {"added": 1})
+        self.store.attach(votes={"r1": "up"}, vectors={"r1": [1, 2]})
+        self.add(item(2))
+        before = self.open().snapshot()
+        inventory = transfer_inventory(dict(markdown=before["markdown"], date=DAY, previews=[], skipped=[]))
+        self.assertEqual(set(inventory["records"]), {"r1", "r2"})
+        self.store.forget("r1")
+        self.assertEqual(set(self.open().snapshot()["mapping"]), {"r2"})
+        self.store.restore("r1")
+        self.assertEqual(self.open().snapshot(), before)
+        self.assertEqual(self.calls[-1]["record"]["scope"], "project:wind")
+
     def test_individual_receipts_and_replay(self):
         drafts = self.store.preview([item(), item(2)])
         self.assertEqual(len(self.calls), 0)

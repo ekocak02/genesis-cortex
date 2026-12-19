@@ -13,7 +13,6 @@ _LINES = re.compile(r"([^\r\n]*)(\r\n|\n|\r|$)")
 # JSON already escapes ASCII controls. These also split a physical line in str.splitlines().
 _LINE_ESCAPES = str.maketrans({"\x85": "\\u0085", "\u2028": "\\u2028", "\u2029": "\\u2029"})
 _APPROVAL = re.compile(r"[0-9a-f]{64}")
-_SCOPES = ("owner", "shared")
 _RELATIONS = ("links", "conflicts", "revisit")
 _CANDIDATE_FIELDS = {"proposal", "scope", "date"}
 _MAX_CANDIDATES = 20
@@ -73,11 +72,12 @@ def _verify_relations(row, before, after):
     predecessor = row.get("supersedes")
     if predecessor is not None and row["kind"] != "hypothesis" and after.parent.get(row["id"]) != predecessor:
         raise ValueError("Supersession is invalid at the specified date")
-    if row["scope"] == "shared":
-        hidden = {key for key, record in before.records.items() if record["scope"] != "shared"}
+    if row["scope"] != "owner":
+        hidden = {key for key, record in before.records.items()
+                  if record["scope"] not in ("shared", row["scope"])}
         targets = {key for field in _RELATIONS for key in row.get(field, ())}
-        if predecessor is not None:
-            targets.add(predecessor)
+        if predecessor is not None and after.records[predecessor]["scope"] != row["scope"]:
+            raise ValueError("A predecessor must belong to the same scope")
         if targets & hidden or any(before.alerts.get(key) != after.alerts.get(key) for key in hidden):
             raise ValueError("Proposal affects records outside its scope")
 
@@ -109,7 +109,8 @@ def _prepare_add(markdown, proposal, scope, date, origin):
     if type(markdown) is not str or len(markdown) > notes.MAX_TEXT_CHARS:
         raise ValueError("Valid UTF-8 Markdown is required")
     revision = _digest(markdown)
-    if scope not in _SCOPES or origin not in ("user", "agent"):
+    decisions.scope(scope)
+    if origin not in ("user", "agent"):
         raise ValueError("Invalid scope or origin")
     decisions.day(date)
     if (type(proposal) is not dict or not proposal.keys() <= notes.REQUIRED | notes.OPTIONAL
@@ -117,7 +118,8 @@ def _prepare_add(markdown, proposal, scope, date, origin):
         raise ValueError("Proposal fields, scope or date do not match")
 
     source = "cortex:add"
-    before = decisions.snapshot(notes.request(notes.parse(markdown, source), date))
+    rows = notes.parse(markdown, source, allow_projects=True)
+    before = decisions.snapshot(notes.request(rows, date, allow_projects=True))
     position, eol = _insertion(markdown)
     row = dict(proposal, scope=scope, date=date)
     decisions.validate(dict(row, source=source), scoped=True)
@@ -127,10 +129,10 @@ def _prepare_add(markdown, proposal, scope, date, origin):
     line = line.translate(_LINE_ESCAPES)
     result = markdown[:position] + line + eol + markdown[position:]
     _, _, visible = retrieval._scan(result)
-    records = notes.parse_numbered(result, source)
-    if records != notes.parse_numbered(visible, source):
+    records = notes.parse_numbered(result, source, allow_projects=True)
+    if records != notes.parse_numbered(visible, source, allow_projects=True):
         raise ValueError("Cortex records must be in a visible block")
-    after = decisions.snapshot(notes.request([record for _, record in records], date))
+    after = decisions.snapshot(notes.request([record for _, record in records], date, allow_projects=True))
     _verify_relations(row, before, after)
     binding = ["cortex-add-v1", revision, scope, date, origin, _digest(result)]
     return _Addition(line, origin, _digest(json.dumps(binding))), result
@@ -157,7 +159,8 @@ def _candidate_proposal(candidate, kind):
 
 def _validate_route(markdown, date, scope, proposal):
     decisions.identifier(proposal["id"])
-    request = notes.request(notes.parse(markdown, "cortex:route"), date)
+    rows = notes.parse(markdown, "cortex:route", allow_projects=True)
+    request = notes.request(rows, date, allow_projects=True)
     view = decisions.snapshot(dict(request, scope=scope))
     normalized = _normalize(proposal["text"])
     if any(record["id"] == proposal["id"] or
@@ -178,8 +181,9 @@ def _route(data):
     if data.keys() != {"markdown", "date", "event", "scope", "candidate"}:
         raise ValueError("Invalid route input")
     markdown, date, event, scope = (data[key] for key in ("markdown", "date", "event", "scope"))
-    if type(markdown) is not str or type(event) is not str or event not in _EVENTS or scope not in _SCOPES:
+    if type(markdown) is not str or type(event) is not str or event not in _EVENTS:
         raise ValueError("Invalid Markdown, event or scope")
+    decisions.scope(scope)
     kind, area = _EVENTS[event]
     proposal = _candidate_proposal(data["candidate"], kind)
     _validate_route(markdown, date, scope, proposal)

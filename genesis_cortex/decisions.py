@@ -46,7 +46,7 @@ def fold(value):
 
 
 def scope(value):
-    require(re.fullmatch(r'owner|shared|project:[^:\s]+', string(value)))
+    require(re.fullmatch(r'owner|shared|project:[^:\s\x00]+', string(value)))
 
 
 def legacy_id(value):

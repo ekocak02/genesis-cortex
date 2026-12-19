@@ -20,8 +20,8 @@ def transfer_inventory(data):
         for key in group:
             decisions.identifier(key)
             counts[key] += 1
-    rows = notes.parse(forget._markdown(data["markdown"]), "markdown")
-    decisions.snapshot(notes.request(rows, data["date"]))
+    rows = notes.parse(forget._markdown(data["markdown"]), "markdown", allow_projects=True)
+    decisions.snapshot(notes.request(rows, data["date"], allow_projects=True))
     records = {row["id"]: dict(source=None, author=None, extractor=None, approver=None,
                                target_kind=row["kind"], effective_from=row["date"],
                                recorded_at=None, date_basis="legacy", status="draft") for row in rows}

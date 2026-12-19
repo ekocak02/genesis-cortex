@@ -90,12 +90,61 @@ class WriteTests(unittest.TestCase):
                 writes.run("route", route(markdown, scope="shared", candidate={**candidate, "links": links}))
         routed = writes.run("route", route(markdown, scope="shared", candidate={**candidate, "links": ["public"]}))
         self.assertEqual(routed["add"]["proposal"]["links"], ["public"])
-        for bad in (route(event="unknown"), route(event="declaration"), route(scope="project:workshop"),
+        for bad in (route(event="unknown"), route(event="declaration"), route(scope="project:"),
                     route(candidate={**candidate, "due": DAY})):
             with self.subTest(request=bad), self.assertRaises(ValueError):
                 writes.run("route", bad)
         with self.assertRaises(ValueError):
             writes.run("add", add(markdown, scope="shared", proposal=proposal(links=["private"])))
+
+    def test_project_route_batch_and_isolation(self):
+        project = "project:wind"
+        markdown = note(proposal("private", scope="owner", date=DAY),
+                        proposal("other", scope="project:rain", date=DAY),
+                        proposal("public", scope="shared", date=DAY))
+        candidate = dict(route()["candidate"], scope="shared", links=["public"])
+        routed = run("route", route(markdown, scope=project, candidate=candidate))
+        self.assertEqual(routed["target"]["scope"], project)
+        request = routed["add"]
+        self.assertEqual(run("add", request)["draft"]["record"]["scope"], project)
+        for scope in ("project:rain", "shared", "owner"):
+            with self.subTest(scope=scope), self.assertRaises(ValueError):
+                run("add", dict(request, scope=scope), confirm=routed["approval"])
+        result = run("add", request, confirm=routed["approval"])
+        batch = dict(result, candidates=[dict(date=DAY, scope=project,
+                     proposal=proposal("later", "Breeze", links=["reading"]))], selected=[1])
+        approval = run("batch", batch)["approval"]
+        text = run("batch", batch, confirm=approval)["markdown"]
+        rows = notes.parse(text, "wind", allow_projects=True)
+        self.assertEqual([r["scope"] for r in rows], ["owner", "project:rain", "shared", project, project])
+        for audience, grants, visible in [(project, [], True), ("owner", [], True),
+                                          ("project:rain", [], False), ("shared", [], False),
+                                          ("worker:wind", [], False), ("worker:rain", ["reading"], False),
+                                          ("worker:wind", ["reading"], True)]:
+            with self.subTest(audience=audience, grants=grants):
+                found = run("search", dict(documents={"wind": text}, query="reached knots", as_of=DAY,
+                                           audience=audience, grants=grants))
+                self.assertEqual(bool(found["locations"]), visible)
+
+    def test_project_hypothesis_cannot_claim_shared_predecessor(self):
+        markdown = note(proposal("public", "Old", scope="shared", date=DAY))
+        draft = proposal(kind="hypothesis", supersedes="public")
+        with self.assertRaises(ValueError):
+            run("add", add(markdown, scope="project:wind", proposal=draft))
+
+    def test_project_relations_and_invalid_scopes(self):
+        markdown = note(proposal("old", "Old", scope="project:wind", date=DAY),
+                        proposal("private", "Private", scope="owner", date=DAY))
+        for scope, target in (("shared", "old"), ("project:rain", "old"), ("project:wind", "private")):
+            for field in ("links", "conflicts", "revisit", "supersedes"):
+                link = target if field == "supersedes" else [target]
+                with self.subTest(scope=scope, field=field), self.assertRaises(ValueError):
+                    run("add", add(markdown, scope=scope, proposal=proposal(**{field: link})))
+        request = add(markdown, scope="project:wind", proposal=proposal(supersedes="old"))
+        self.assertIn("approval", run("add", request))
+        for scope in ("project:", "project:two words", "project:a:b", "worker:a", "project:a\0", None):
+            with self.subTest(scope=scope), self.assertRaises(ValueError):
+                run("add", add(scope=scope))
 
     def test_edit_requires_one_canonical_fence_and_skips_examples(self):
         example = "~~~~markdown\n```cortex\nnot a record\n```\n~~~~\n\n"
