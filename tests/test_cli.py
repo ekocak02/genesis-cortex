@@ -53,6 +53,48 @@ class CliTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             genesis_cortex.run("route", {}, confirm="0" * 64)
 
+    def test_version_and_new_commands(self):
+        self.assertEqual(genesis_cortex.__version__, "0.3.0")
+        help_output = self.invoke("--help")
+        self.assertEqual(help_output.returncode, 0)
+        self.assertIn(b"transfer-inventory", help_output.stdout)
+        context_help = self.invoke("context", "--help")
+        self.assertEqual(context_help.returncode, 0)
+        self.assertIn(b"--provider-config", context_help.stdout)
+        self.assert_rejected(self.invoke("context", "--trust-local-model-code", data={}))
+        self.assert_rejected(self.invoke("transfer-inventory", "--confirm", "0" * 64, data={}))
+
+    def test_ranked_search_and_context_match_python_api(self):
+        request = dict(documents=DOCUMENTS, query="greenhouse filter", today=DAY,
+                       ranking="lexical", audience="shared", access={"greenhouse": ["shared"]})
+        for command in ("search", "context"):
+            with self.subTest(command=command):
+                result = self.response(command, data=request)
+                self.assertEqual(result, genesis_cortex.run(command, request))
+                self.assertIn("truncated", result)
+                missing_access = dict(request)
+                del missing_access["access"]
+                self.assert_rejected(self.invoke(command, data=missing_access))
+        self.assert_rejected(self.invoke("context", "--provider-config", "private-fixture", data=request))
+        owner_request = dict(request, audience="owner", access={"greenhouse": ["owner"]})
+        found = self.response("search", data=owner_request)
+        proof = dict(request=owner_request, result=found,
+                     claims=[dict(source="greenhouse", line=3, quote="mesh screen")])
+        self.assertEqual(self.response("verify", data=proof)["status"], "quote_verified")
+        proof["request"] = dict(owner_request, documents={"greenhouse": MARKDOWN.replace("mesh", "metal")})
+        self.assertEqual(self.response("verify", data=proof)["status"], "review")
+        proof["request"] = dict(owner_request, access={"greenhouse": ["shared"]})
+        self.assertEqual(self.response("verify", data=proof)["status"], "review")
+
+    def test_transfer_inventory_cli_is_a_read_only_command(self):
+        request = dict(markdown=MARKDOWN, date=DAY, previews=[["filter"]], skipped=[])
+        result = self.response("transfer-inventory", data=request)
+        self.assertEqual(result, genesis_cortex.run("transfer-inventory", request))
+        self.assertEqual(result["records"]["filter"]["status"], "draft")
+        self.assertIsNone(result["records"]["filter"]["approver"])
+        with self.assertRaises(ValueError):
+            genesis_cortex.run("transfer-inventory", request, confirm="0" * 64)
+
     def test_invalid_json_keys_values_and_argument_are_rejected_without_echo(self):
         inputs = (
             b"", b"[]", b'{} {}', b'{"private-fixture":"\xff"}', b'{"private-fixture":NaN}',

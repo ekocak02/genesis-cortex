@@ -1,6 +1,6 @@
 # Retrieval providers
 
-Cortex 0.2.0 accepts an optional embedding provider on `search`. Default search uses lexical matching and needs only the core installation. The provider ranks authorized material. The existing source IDs, line locations and literal quote check still apply.
+Cortex 0.3.0 accepts the existing optional embedding providers on `search` and on `context` with an explicit ranking mode. Default search uses lexical matching and needs only the core installation. The provider ranks authorized material. The existing source IDs, line locations and literal quote check still apply. For explicit ranked requests, use the same trusted provider settings on search and context. Refer to [ranked retrieval](ranking.md) for the semantic, fallback and hybrid modes and their access rules. The examples below retain the compatibility search shape.
 
 | Provider | Installation or resource | Required permission |
 | --- | --- | --- |

@@ -411,6 +411,11 @@ def _card_rows(view, positions, groups, query, encoder, threshold):
 def run(data: dict, *, encoder=None, threshold=None, provider_config=None, trust_provider_code=False,
         allow_provider_network=False, trust_local_model_code=False) -> dict:
     """Search caller-authorized documents and return candidate locations without document text."""
+    if type(data) is dict and "ranking" in data:
+        from . import ranking
+        return ranking.run(data, encoder=encoder, threshold=threshold, provider_config=provider_config,
+                           trust_provider_code=trust_provider_code, allow_provider_network=allow_provider_network,
+                           trust_local_model_code=trust_local_model_code)
     required = {"documents", "query", "as_of"}
     optional = {"audience", "grants", "pin_snapshot", "max_document_chars", "max_encoder_texts"}
     _require(type(data) is dict and required <= data.keys() <= required | optional)

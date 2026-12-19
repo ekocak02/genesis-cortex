@@ -72,11 +72,17 @@ def _approval(operation, version, binding):
 
 
 class _GenerationStore:
-    def __init__(self, root, initial):
+    _files = _FILES
+    _validate = staticmethod(forget.validate_state)
+
+    def _paths(self, root):
         self._root = root
         self._generations = root / "generations"
         self._current_file = root / "CURRENT"
         self._lock_file = root / "lock"
+
+    def __init__(self, root, initial):
+        self._paths(root)
         self._generations.mkdir(mode=0o700)
         _write(self._lock_file, b"")
         self._publish(initial)
@@ -99,14 +105,14 @@ class _GenerationStore:
         manifest = _read(folder / _MANIFEST)
         _require(_digest(manifest) == digest)
         files = json.loads(manifest)
-        names = set(_FILES.values())
+        names = set(self._files.values())
         _require(type(files) is dict and names <= files.keys() <= names | {_ARCHIVE}
                  and {path.name for path in folder.iterdir()} == files.keys() | {_MANIFEST})
         contents = {name: _read(folder / name) for name in files}
         _require(all(_digest(raw) == files[name] for name, raw in contents.items()))
         state = {key: contents[name].decode("utf-8") if key == "markdown" else json.loads(contents[name])
-                 for key, name in _FILES.items()}
-        forget.validate_state(state)
+                 for key, name in self._files.items()}
+        self._validate(state)
         archive = json.loads(contents[_ARCHIVE]) if _ARCHIVE in contents else None
         if _ARCHIVE in contents:
             _require(type(archive) is dict and archive.keys() == {"previous", "digest"}
@@ -122,10 +128,10 @@ class _GenerationStore:
         return version, state, archive
 
     def _publish(self, state, archive=None):
-        forget.validate_state(state)
-        _require(state.keys() == _FILES.keys())
+        self._validate(state)
+        _require(state.keys() == self._files.keys())
         content = {name: state[key].encode("utf-8") if key == "markdown" else forget._encode(state[key])
-                   for key, name in _FILES.items()}
+                   for key, name in self._files.items()}
         if archive is not None:
             content[_ARCHIVE] = forget._encode(archive)
         manifest = forget._encode({name: _digest(raw) for name, raw in content.items()})

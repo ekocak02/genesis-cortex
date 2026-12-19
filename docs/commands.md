@@ -1,8 +1,8 @@
-# Command guide for 0.2.0
+# Command guide for 0.3.0
 
 Use `genesis-cortex COMMAND` or `python -m genesis_cortex COMMAND`. Send one UTF-8 JSON object on stdin, up to 64 MiB. Duplicate keys and non-finite numbers are invalid. Parse stdout only on exit code 0. Exit code 2 indicates command syntax errors and 1 indicates a rejected request or failed operation. `demo` takes no input and uses synthetic data.
 
-The equivalent Python entry point is `genesis_cortex.run(command, data, ...)`. It returns a dictionary. Pass JSON-compatible values and handle `ValueError` for invalid requests. Use `confirm` with a write preview. The `search` command also accepts `--provider-config FILE`, or `provider_config` in Python. The configuration and permission flags are separate from the request JSON. Existing callers can still pass a Python `encoder` or use the Jina CLI options. [Provider configuration](providers.md) · [Python and CLI example](../examples/caller.py)
+The equivalent Python entry point is `genesis_cortex.run(command, data, ...)`. It returns a dictionary. Pass JSON-compatible values and handle `ValueError` for invalid requests. Use `confirm` with a write preview. The `search` command and ranked `context` also accept `--provider-config FILE`, or `provider_config` in Python. The configuration and permission flags are separate from the request JSON. Existing callers can still pass a Python `encoder` or use the Jina CLI options. [Provider configuration](providers.md) · [Python and CLI example](../examples/caller.py)
 
 ## Write a note
 
@@ -20,6 +20,10 @@ Use one exact fenced block and one JSON object per record. Ordinary prose can ap
 - `supersedes` names a predecessor. `links`, `conflicts` and `revisit` are lists of record IDs. The [garden note](../examples/garden.md) demonstrates a decision tied to a changing fact.
 
 ## Read and verify
+
+Version 0.3.0 adds the explicit ranked request path for both `search` and `context`. It requires `today`, `ranking`, `audience` and source `access`, alongside documents and query. An optional `as_of` requests a past view. The host supplies the source access list; historical prose requires a dated source version. Use the [ranking guide](ranking.md) for the complete input and verification contracts.
+
+The following table and optional search controls describe the compatibility request shapes without `ranking`.
 
 Supply `documents` as an object mapping logical source IDs such as `garden` to Markdown strings. Use short, stable names without directory paths. Supply authorized prose only. For the first four commands, set `audience` explicitly when the default `owner` is inappropriate. Workers need explicit record `grants`.
 
@@ -68,3 +72,7 @@ The host chooses the exact Markdown document, date and scope. `route` takes `mar
 First omit confirmation. Inspect the draft or preview and its `approval`. Agent drafts show a hypothesis until confirmation applies the proposed target kind. An empty batch selection has no approval. Forget rejects the last record and records with relationships. Restore requires the matching reduced state.
 
 After independent approval, repeat the same command with the same input and `--confirm SHA256` or Python `confirm=digest`. Use the returned 64-character lowercase digest. Check that the host still has the reviewed revision before publishing. Keep a returned lifecycle state intact, including its derived fields. Rebuilding from Markdown alone loses attached metadata.
+
+## Source transfer
+
+The JSON command `transfer-inventory` reconciles a caller-supplied legacy Markdown inventory, preview IDs and skipped group IDs. It does not publish a transfer. Use the [source transfer API guide](transfer.md) for the trusted host's file-backed workflow, provenance, record-specific authorization and recovery. The legacy preview commands remain available for their existing callers.

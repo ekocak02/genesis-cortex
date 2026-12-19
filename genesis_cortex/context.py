@@ -338,9 +338,15 @@ def _verify(data):
             "locations": [list(position) for position in offered if position in verified]}
 
 
-def run(command: str, data: dict) -> dict:
+def run(command: str, data: dict, **settings) -> dict:
     """Evaluate a context, observe, morning or verify JSON request."""
     handlers = {"context": _context, "observe": _observe, "morning": _morning, "verify": _verify}
     if not isinstance(command, str) or command not in handlers:
         raise ValueError("Unknown context command")
+    if command == "context" and isinstance(data, dict) and "ranking" in data:
+        from . import ranking
+        return ranking.run(data, context=True, **settings)
+    if command == "verify" and isinstance(data, dict) and "request" in data:
+        from . import ranking
+        return ranking.verify(data)
     return handlers[command](data)

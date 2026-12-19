@@ -49,6 +49,22 @@ class ProviderTests(unittest.TestCase):
         self.assertEqual(high, low)
         self.assertEqual(second.calls, [("passage: ", ["One masked widget."]), ("query: ", ["different terms"])])
 
+    def test_ranked_context_supports_the_same_provider_configuration(self):
+        request = dict(REQUEST, today="2026-01-02", ranking="semantic",
+                       audience="shared", access={"guide": ["shared"]})
+        request.pop("as_of")
+        encoder = Encoder((1, 0))
+        module = self.adapter("sentence", encoder)
+        config = {"provider": "sentence-transformers", "model": "/fixture/model"}
+        with patch.dict(sys.modules, {module.__name__: module}):
+            result = run("context", request, provider_config=config)
+            self.assertTrue(result["candidates"])
+            module.create.assert_called_once_with(config)
+            with self.assertRaises(ValueError):
+                run("context", {"documents": REQUEST["documents"], "query": REQUEST["query"],
+                                "today": request["today"]}, provider_config=config)
+            module.create.assert_called_once_with(config)
+
     def test_threshold_applies_to_both_source_and_card_semantics(self):
         record = {"id": "a", "scope": "shared", "kind": "decision", "date": "2026-01-01", "text": "A third idea"}
         data = dict(REQUEST, documents={"guide": f"One masked widget.\n```cortex\n{json.dumps(record)}\n```\n"})

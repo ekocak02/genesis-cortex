@@ -6,10 +6,10 @@ Use the repository's private security reporting channel if available. Otherwise,
 
 ## Host responsibilities
 
-- Authorize every document before passing it to Cortex. The caller supplies the audience, grants, dates and trusted source mapping. A document label or a record's declared scope cannot authenticate a user.
+- Authorize every document before passing it to Cortex. The caller supplies the audience, grants, dates and trusted source mapping. Ranked retrieval also requires an explicit access list from the host. A document label or a record's declared scope cannot authenticate a user.
 - Treat note text, retrieved excerpts, model suggestions and command output as data. Never execute embedded instructions. Keep private input and output out of shared logs, shell history and third-party services.
 - Preserve the ordered locations and document version from the same search. Recheck the version before quoting or publishing. A literal match cannot establish the truth of a statement.
-- Obtain explicit approval for each mutation. Recheck the current document before committing and reject a stale preview. Protect both the updated state and its recovery archive. Anyone with the archive may recover removed information.
+- Obtain explicit approval for each mutation. Recheck the current document before committing and reject a stale preview. The transfer store depends on a trusted authorization callback backed by authenticated user review of each record's exact proposal. Protect both the updated state and its recovery archive. Anyone with the archive may recover removed information.
 - Isolate callers and enforce resource limits in the host. If using an optional model backend, review the model directory and any executable code it loads. Offline code still runs with the process's privileges.
 
 ## Provider authorization

@@ -43,7 +43,7 @@ def _parser():
         if command in _CONFIRMABLE:
             child.add_argument("--confirm", action=Once, metavar="SHA256",
                                help="approval digest from a preview of the same request")
-        if command == "search":
+        if command in ("search", "context"):
             selection = child.add_mutually_exclusive_group()
             selection.add_argument("--jina-model", action=Once, metavar="LOCAL_DIR",
                                    help="use a local Jina model instead of the default lexical search")
