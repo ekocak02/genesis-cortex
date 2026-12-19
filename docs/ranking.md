@@ -46,8 +46,44 @@ All modes screen empty or insignificant queries, recognize calendar expressions 
 
 ## Answering from ranked evidence
 
-Before answering the original question, the agent checks that authorized sources support the same object, requested property or action, and effective date. Check each required part, preserving numbers, units, conditions and negation. Distinguish planned actions or target values from what actually happened. A multi-part claim may draw on multiple authorized sources, with verified evidence for every part. Report missing, stale or conflicting evidence and avoid filling gaps by guessing.
+Before answering the original question, the agent checks that authorized sources support the same object, requested property or action, and effective date. Check each required part, preserving numbers, units, conditions and negation. Preserve the recorded state of planned, open, partial, cancelled and proposed actions, and distinguish target values from actual results. A multi-part claim may draw on multiple authorized sources, with verified evidence for every part. Report missing, stale or conflicting evidence and avoid filling gaps by guessing.
 
 If the first result lacks sufficient evidence, the host may permit one additional search with a shorter, neutral question. Keep the same authorized documents and revisions, audience, access, grants, date, ranking and context budget. Preserve the object, requested property or action, conditions and all required parts. Preserve numbers or negation when they identify the object or a required condition. Rephrase a remembered value or a leading question without assuming it is true. Use the second result to answer the original question and call `verify` with that search's own request, result and supporting claims. Use only the second result's context within its budget. If any required part remains unsupported, report that the complete answer is unavailable. This experimental second pass adds cost and has no automatic trigger or change to the default retrieval behavior.
 
 For example, given the question “Is the west pump still running at 8 L/min?”, a permitted retry could ask “What is the west pump's actual flow rate?” A note that specifies only a target flow of 8 L/min leaves the actual flow unconfirmed.
+
+## Confirming task completion
+
+The optional Python function `genesis_cortex.completion.completion_status` checks whether an entire current task has been completed. The host chooses this route and resolves the exact current task ID and revision (nonempty strings) from trusted task state. General questions use the answering guidance above. Free-form text cannot select the route, task or revision on its own. Model answers, historical requests, summaries and hidden data cannot establish current completion.
+
+Supply a current ranked request refreshed from trusted sources, its original search result retained by the host, and a trusted `lookup(task_id, revision, *, today, audience, grants)` function. The lookup independently confirms final completion of that exact task and revision within the supplied scope and date. It returns exactly `task_id`, `revision`, `status` (the literal `completed`), `record_id`, `source`, `line` (an integer), `text` (the full record text) and `date` as a dictionary. Return `None` when any of this is uncertain. A plan, open task, partial result, cancellation or proposal is insufficient, even if an agent describes it as complete.
+
+Cortex requires an active, alert-free primary `fact` or `observation` in the authorized search result. Explicit `done: false` excludes the record. It matches the lookup evidence to that record and checks the original search's binding and literal quote against the current authorized projection. A truncated result can confirm a task only when its independent primary record is complete and has no incoming or outgoing relationships in the authorized record graph. Historical requests, failed lookups, conflicting, outdated or missing evidence return `{"status": "unconfirmed"}`. This means completion could not be verified. Whether the task is open requires its own evidence. A successful check returns `{"status": "completed"}`. The function makes no extra model call.
+
+In this synthetic example `receipt` stands for an independently checked completion receipt available to the host. The lookup returns it only for the matching current task, revision, date and audience.
+
+```python
+import json
+from genesis_cortex import run
+from genesis_cortex.completion import completion_status
+
+row = dict(id="delivery", kind="observation", scope="shared",
+           text="Pump delivered", date="2026-04-04", done=True)
+request = dict(documents={"receipt": "```cortex\n" + json.dumps(row) + "\n```\n"},
+               query="pump delivered", today="2026-04-04", ranking="lexical",
+               audience="shared", access={"receipt": ["shared"]})
+result = run("search", request)
+receipt = dict(task_id="pump-job", revision="v2", status="completed",
+               record_id="delivery", source="receipt", line=2,
+               text="Pump delivered", date="2026-04-04")
+
+def lookup(task_id, revision, *, today, audience, grants):
+    if (task_id, revision, today, audience, grants) == (
+        "pump-job", "v2", "2026-04-04", "shared", ()
+    ):
+        return receipt
+    return None
+
+assert completion_status(request, result, task_id="pump-job", revision="v2",
+                         lookup=lookup) == {"status": "completed"}
+```
