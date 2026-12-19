@@ -166,6 +166,43 @@ _CALENDAR = re.compile(
 _GROUPING = re.compile(r"(?<=\d)\.(?=\d{3}(?:\D|$))")
 _POSSESSIVE = re.compile(r"(?<=.{3})(lar|ler)(?:imiz|umuz|iniz|unuz)(?:in|un)$")
 _SUFFIX = re.compile(r"(?<=.{4})(s[iu])(?:n[iu]|n[iu]n)$")
+_ORDINAL_FORMS = ("birinci", "ikinci", "ucuncu", "dorduncu", "besinci", "altinci",
+                  "yedinci", "sekizinci", "dokuzuncu", "onuncu")
+_ORDINAL_NUMBERS = {form: str(number) for number, form in enumerate(_ORDINAL_FORMS, 1)}
+_ORDINAL_WORD = re.compile(
+    r"(?<![\w.,/-])(?P<prefix>(?:(?:on|yirmi|otuz|kirk|elli|altmis|yetmis|seksen|doksan|"
+    r"yuz|bin|milyon|milyar|trilyon)\s+)*)(?P<form>[1-9][0-9]*['’][iu]?nc[iu]|"
+    + "|".join(_ORDINAL_FORMS) + r")"
+    r"(?:s[iu](?:n[aeiu]|n[iu]n|nd[ae]n?|yl[ae])?|y[aeiu]|n[iu]n|d[ae]n?|yl[ae]|"
+    r"m[iu]z|n[iu]z|m|n|l[ae]r(?:d[ae]n?|[iu]|[ae])?)?(?!\w)")
+_ORDINAL_DOTTED = re.compile(
+    r"(?<![\w.,/-])(?P<form>[1-9][0-9]*)\.(?=[ \t]+(?!(?:ocak|subat|mart|nisan|mayis|haziran|"
+    r"temmuz|agustos|eylul|ekim|kasim|aralik|kg|gr|mg|km|cm|mm|ml|ton|litre|lira|tl)\b)[a-z])")
+_NUMBER_SENTENCE_END = re.compile(r"((?<=\S)[ \t]+[1-9][0-9]*)\.(?=[ \t]+[A-ZÇĞİÖŞÜ])")
+
+
+def _fold_terms(text):
+    # Use the original capitalization to preserve a cardinal at a sentence boundary.
+    return r._fold(_NUMBER_SENTENCE_END.sub(r"\1 ", text))
+
+
+def _extract_ordinals(text):
+    # Ordinal terms occupy a distinct namespace from literal cardinal numbers.
+    ordinals = set()
+
+    def replace(match):
+        form = match["form"]
+        prefix = match.groupdict().get("prefix", "").split()
+        number = _ORDINAL_NUMBERS.get(form, re.split(r"['’]", form, 1)[0])
+        ordinals.add("ordinal:" + "-".join([*prefix, number]))
+        return " "
+
+    text = _ORDINAL_WORD.sub(replace, text)
+    return _ORDINAL_DOTTED.sub(replace, text), ordinals
+
+
+def _number_term(word):
+    return word.isdigit() or word.startswith("ordinal:")
 
 
 def _stem(word):
@@ -178,7 +215,8 @@ def _stem(word):
 
 
 def _features(text):
-    text = _GROUPING.sub("", r._fold(text))
+    text, ordinals = _extract_ordinals(_fold_terms(text))
+    text = _GROUPING.sub("", text)
     text = re.sub(r"(?<=\d)(?=kg\b|mg\b|km\b|cm\b|mm\b|ml\b|tl\b)", " ", text)
     text = re.sub(r"°\s*c\b", " derece ", text)
     text = re.sub(r"\btl\b", " lira ", text)
@@ -189,7 +227,7 @@ def _features(text):
              and word not in r._STOP and word not in _FILLER}
     # Keep polarity separately so an interrogative can retrieve either answer.
     stems = {re.sub(r"(?<=.{3})m[ae]y(?=acak$|ecek$)", "", word) for word in exact}
-    return exact, {_stem(word) for word in stems}, negative
+    return exact | ordinals, {_stem(word) for word in stems} | ordinals, negative
 
 
 def _grams(word):
@@ -215,7 +253,7 @@ def _lexical(features, query, fuzzy):
     for i, (words, terms, neg) in enumerate(features):
         matches = roots & terms
         near = sum(_similar(word, terms) for word in roots - terms) if fuzzy else 0
-        minimum = 3 if len(roots) >= 4 and not any(w.isdigit() for w in roots) else 2
+        minimum = 3 if len(roots) >= 4 and not any(map(_number_term, roots)) else 2
         if len(matches) + near < min(minimum, len(roots)):
             continue
         score = sum(1 + log((1 + len(features))/(1 + freq[word])) for word in sorted(matches))
@@ -226,7 +264,7 @@ def _lexical(features, query, fuzzy):
 
 def _order(items, query, mode, encoder, threshold):
     """Rank individual versions then fuse by active identity."""
-    folded = r._fold(query)
+    folded = _fold_terms(query)
     # Determine intent before dropping question words from the matching terms.
     particle = re.compile(r"\bm[iu](?:d[iu]r|yd[iu](?:[km]|n(?:[iu]z)?)?|y[iu][mz]|s[iu]n(?:[iu]z)?)?\b")
     neutral = re.search(r"\b(?:ne|kac(?:ta)?|nasil\w*|hangi\w*|neden|kim(?:in|e|den)?|nere\w*|nerden)\b", folded)
@@ -244,6 +282,7 @@ def _order(items, query, mode, encoder, threshold):
     stripped = particle.sub(omit_particle, folded)
     question = stripped != folded
     normalized = _CALENDAR.sub(" ", stripped)
+    normalized, ordinals = _extract_ordinals(normalized)
     normalized = re.sub(r"['’]\w+", "", normalized)
     normalized = re.sub(
         r"\b(?:olmus\w*|oldu|\w+inci(?:sine|si)|\w+indi|hangi\w*|nasil\w*|"
@@ -251,10 +290,10 @@ def _order(items, query, mode, encoder, threshold):
         r"[iu]yorduk?|iyoz|icaz))\b", " ", normalized)
     # A removed verb may carry the only negation in the sentence.
     exact, roots, _ = _features(normalized)
-    q = exact, roots, _features(folded)[2]
+    q = exact | ordinals, roots | ordinals, _features(folded)[2]
     if not q[1]:
         return []
-    numbers = {word for word in q[0] if word.isdigit()}
+    numbers = {word for word in q[0] if _number_term(word)}
     enforce_polarity = not question and (q[2] or (not neutral and len(q[1]) > 1))
     units = q[0] & {"ton", "kg", "gr", "mg", "km", "cm", "mm", "ml", "litre", "lira", "usd",
                     "euro", "dakika", "saat", "gun", "derece", "amper", "volt", "watt"}

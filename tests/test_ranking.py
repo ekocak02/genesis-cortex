@@ -98,6 +98,60 @@ class Ranking(unittest.TestCase):
             cards = run("context", request(body, query))["cards"]
             self.assertEqual([r["id"] for r in cards], [key])
 
+    def test_turkish_ordinal_spellings(self):
+        spellings = ((1, "birincisine"), (2, "ikinciyi"), (3, "üçüncü"),
+                     (3, "üçüncüsünde"), (4, "dördüncünün"), (5, "beşinciden"),
+                     (6, "altıncıya"), (7, "yedincisi"), (8, "sekizincide"),
+                     (9, "dokuzuncuyu"), (10, "onuncular"))
+        for number, spelling in spellings:
+            other = number % 10 + 1
+            for query, target in ((f"{number}. revizyon", f"{spelling} revizyon"),
+                                  (f"{spelling} revizyon", f"{number}. revizyon")):
+                body = note(record("yes", target), record("no", f"{other}. revizyon"))
+                with self.subTest(query=query, target=target):
+                    cards = run("context", request(body, query))["cards"]
+                    self.assertEqual([c["id"] for c in cards], ["yes"])
+
+    def test_ordinal_quantity_boundaries(self):
+        for mode in ("lexical", "trigram", "fallback", "hybrid", "semantic"):
+            provider = {"encoder": Encoder()} if mode in ("hybrid", "semantic") else {}
+            for query, text in (("3. revizyon", "3 revizyon"),
+                                ("üçüncü revizyon", "4. revizyon"),
+                                ("üçüncü revizyon", "dördüncü revizyon"),
+                                ("3. revizyon", "13. revizyon"),
+                                ("13. revizyon", "üçüncü revizyon"),
+                                ("3. revizyon", "on üçüncü revizyon"),
+                                ("on üçüncü revizyon", "3. revizyon"),
+                                ("3. revizyon", "yüz on üçüncü revizyon"),
+                                ("3. revizyon", "revizyon sayısı 3."),
+                                ("üçüncü revizyon", "Revizyon sayısı 3. Fiyat sabit."),
+                                ("3. revizyon", "revizyon 3,5"),
+                                ("3. revizyon", "revizyon 3.5"),
+                                ("3. revizyon", "revizyon 3.000"),
+                                ("3. revizyon", "revizyon 3. Mayıs 2026"),
+                                ("3. revizyon", "revizyon 03.03.2026"),
+                                ("3. revizyon", "revizyon 03.04.2026"),
+                                ("3. revizyon", "revizyon 3 kg"),
+                                ("3 kg yük", "3. yük kg"),
+                                ("3 revizyon", "3. revizyon"),
+                                ("3 revizyon", "üçüncü revizyon"),
+                                ("11 revizyon", "11'inci revizyon"),
+                                ("11'inci revizyon", "11 revizyon")):
+                with self.subTest(mode=mode, query=query, text=text):
+                    data = request(note(record("wrong", text)), query, ranking=mode)
+                    self.assertFalse(run("context", data, **provider)["cards"])
+
+    def test_ordinal_apostrophe_and_prose(self):
+        for query, text in (("3'üncü revizyon", "üçüncü revizyon"),
+                            ("üçüncü revizyon", "3’üncüsünde revizyon"),
+                            ("3. Revizyon", "üçüncü revizyon"),
+                            ("11. revizyon", "Projenin 11'inci revizyonu"),
+                            ("11'inci revizyon", "Projenin 11. revizyonu"),
+                            ("3. revizyon", "Projenin üçüncü revizyonu hazır."),
+                            ("üçüncü revizyon", "Projenin 3. revizyonu hazır.")):
+            with self.subTest(query=query, text=text):
+                self.assertTrue(run("context", request(text, query))["candidates"])
+
     def test_review(self):
         body = note(record("x", "pompa", conflicts=["y"]), record("y", "valf"))
         self.assertEqual(run("context", request(body))["status"], "review")
