@@ -220,3 +220,16 @@ class Ranking(unittest.TestCase):
                 check = dict(request=data, result=result, claims=[dict(source="a", line=2, quote="üç")])
                 self.assertEqual(run("verify", check)["status"], status)
             self.assertTrue(all(row == results[0] for row in results))
+
+    def test_neutral_question_keeps_unrelated_negation(self):
+        body = note(record("x", "Çalışma alanı sessiz değil. " + "Açıklama. " * 45
+                           + "Malzeme dolabı kuzey koridorunda."))
+        for word in ("nerede", "nerededir", "hangi odada", "nasıl düzenleniyor"):
+            with self.subTest(word=word):
+                result = run("context", request(body, "Malzeme dolabı " + word + "?"))
+                self.assertEqual([row["id"] for row in result["cards"]], ["x"])
+        body = note(record("x", "Kapı açık"), record("y", "Kapı açık değil"))
+        for phrase, expected in (("Kapı açık", "x"), ("Kapı açık değil", "y"),
+                                 ("Hangi kapı açık değil?", "y")):
+            cards = run("context", request(body, phrase))["cards"]
+            self.assertEqual([row["id"] for row in cards], [expected])

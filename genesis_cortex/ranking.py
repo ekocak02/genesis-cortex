@@ -226,7 +226,11 @@ def _lexical(features, query, fuzzy):
 
 def _order(items, query, mode, encoder, threshold):
     """Rank individual versions then fuse by active identity."""
-    normalized = _CALENDAR.sub(" ", r._fold(query))
+    folded = r._fold(query)
+    # Determine intent before dropping question words from the matching terms.
+    question = re.search(r"\bm[iu](?:d[iu]r|yd[iu])?\b", folded)
+    neutral = re.search(r"\b(?:ne|kac(?:ta)?|nasil\w*|hangi\w*|neden|kim(?:in|e|den)?|nere\w*|nerden)\b", folded)
+    normalized = _CALENDAR.sub(" ", folded)
     normalized = re.sub(r"['’]\w+", "", normalized)
     normalized = re.sub(
         r"\b(?:m[iu](?:yd[iu][km]|y[iu][mz])|olmus\w*|oldu|\w+inci(?:sine|si)|\w+indi|hangi\w*|nasil\w*|"
@@ -236,9 +240,7 @@ def _order(items, query, mode, encoder, threshold):
     if not q[1]:
         return []
     numbers = {word for word in q[0] if word.isdigit()}
-    question = re.search(r"\bm[iu](?:d[iu]r|yd[iu])?\b", r._fold(query))
-    neutral = re.search(r"\b(?:ne|kac|nasil|hangi|neden|kim|nerede)\b", normalized)
-    enforce_polarity = not (question or neutral) and (q[2] or len(q[1]) > 1)
+    enforce_polarity = not question and (q[2] or (not neutral and len(q[1]) > 1))
     units = q[0] & {"ton", "kg", "gr", "mg", "km", "cm", "mm", "ml", "litre", "lira", "usd",
                     "euro", "dakika", "saat", "gun", "derece", "amper", "volt", "watt"}
     texts, keys, features = [], [], []
