@@ -175,15 +175,28 @@ _ORDINAL_WORD = re.compile(
     + "|".join(_ORDINAL_FORMS) + r")"
     r"(?:s[iu](?:n[aeiu]|n[iu]n|nd[ae]n?|yl[ae])?|y[aeiu]|n[iu]n|d[ae]n?|yl[ae]|"
     r"m[iu]z|n[iu]z|m|n|l[ae]r(?:d[ae]n?|[iu]|[ae])?)?(?!\w)")
+_NUMBER_CONTEXT = (r"ocak|subat|mart|nisan|mayis|haziran|temmuz|agustos|eylul|ekim|kasim|"
+                   r"aralik|kg|gr|mg|km|cm|mm|ml|ton|litre|lira|tl")
 _ORDINAL_DOTTED = re.compile(
-    r"(?<![\w.,/-])(?P<form>[1-9][0-9]*)\.(?=[ \t]+(?!(?:ocak|subat|mart|nisan|mayis|haziran|"
-    r"temmuz|agustos|eylul|ekim|kasim|aralik|kg|gr|mg|km|cm|mm|ml|ton|litre|lira|tl)\b)[a-z])")
-_NUMBER_SENTENCE_END = re.compile(r"((?<=\S)[ \t]+[1-9][0-9]*)\.(?=[ \t]+[A-ZÇĞİÖŞÜ])")
+    r"(?<![\w.,/-])(?P<form>[1-9][0-9]*)\.(?=[ \t]+(?!(?:" + _NUMBER_CONTEXT + r")\b)[a-z])")
+_NUMBERED_LABEL = re.compile(
+    r"\b(?P<label>rev(?:izyon)?|surum)[ \t]+(?P<form>[1-9][0-9]*)"
+    r"(?![\w/'’-]|[.,]\d)(?![.,]?[ \t]+(?:" + _NUMBER_CONTEXT +
+    r"|usd|euro|dakika|saat|gun|derece|amper|volt|watt|adet)\b)")
+_NUMBER_SENTENCE_END = re.compile(
+    r"(?<!\S)(?P<base>(?P<previous>\S+)[ \t]+[1-9][0-9]*)\.(?=[ \t]+(?P<following>[A-ZÇĞİÖŞÜ]\w*))")
 
 
 def _fold_terms(text):
     # Use the original capitalization to preserve a cardinal at a sentence boundary.
-    return r._fold(_NUMBER_SENTENCE_END.sub(r"\1 ", text))
+    def sentence_boundary(match):
+        following = _stem(r._fold(match["following"]))
+        previous = _stem(r._fold(match["previous"].rstrip(":")))
+        if following in {"rev", "revizyon", "surum"} and previous not in {"sayi", "sayis", "adet", "miktar"}:
+            return match[0]
+        return match["base"] + " "
+
+    return r._fold(_NUMBER_SENTENCE_END.sub(sentence_boundary, text))
 
 
 def _extract_ordinals(text):
@@ -195,10 +208,14 @@ def _extract_ordinals(text):
         prefix = match.groupdict().get("prefix", "").split()
         number = _ORDINAL_NUMBERS.get(form, re.split(r"['’]", form, 1)[0])
         ordinals.add("ordinal:" + "-".join([*prefix, number]))
-        return " "
+        return " " + match.groupdict().get("label", "") + " "
 
     text = _ORDINAL_WORD.sub(replace, text)
-    return _ORDINAL_DOTTED.sub(replace, text), ordinals
+    text = _ORDINAL_DOTTED.sub(replace, text)
+    text = _NUMBERED_LABEL.sub(replace, text)
+    if ordinals:
+        text = re.sub(r"\brev\b", "revizyon", text)
+    return text, ordinals
 
 
 def _number_term(word):

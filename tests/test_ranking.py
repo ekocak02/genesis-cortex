@@ -152,6 +152,43 @@ class Ranking(unittest.TestCase):
             with self.subTest(query=query, text=text):
                 self.assertTrue(run("context", request(text, query))["candidates"])
 
+    def test_revision_number_labels(self):
+        pairs = (("rev 4", "Projenin 4. revizyonunda paket hazır."),
+                 ("rev 4, teslim", "4. revizyon teslim"),
+                 ("4. revizyon teslim", "rev 4, teslim"),
+                 ("revizyon 4", "dördüncü revizyon"),
+                 ("4. revizyon", "rev 4"),
+                 ("dördüncü revizyon", "revizyon 4"),
+                 ("revizyon 4.", "dördüncü revizyon"),
+                 ("sürüm 4", "dördüncü sürüm"),
+                 ("4. sürüm", "sürüm 4"),
+                 ("üçüncü revizyon", "Proje 3. Revizyon"),
+                 ("Proje 3. Revizyon", "üçüncü revizyon"),
+                 ("3 revizyon", "Revizyon sayısı 3. Fiyat sabit."))
+        for mode in ("lexical", "trigram", "fallback", "hybrid", "semantic"):
+            provider = {"encoder": Encoder()} if mode in ("hybrid", "semantic") else {}
+            for query, text in pairs:
+                with self.subTest(mode=mode, query=query, text=text):
+                    data = request(note(record("correct", text)), query, ranking=mode)
+                    self.assertEqual([c["id"] for c in run("context", data, **provider)["cards"]],
+                                     ["correct"])
+            for query, text in (("rev 4", "4 revizyon"),
+                                ("rev 4", "Revizyon sayısı 4. Fiyat sabit."),
+                                ("rev 4", "Proje 5. Revizyon"),
+                                ("rev 4", "revizyon 4.2"),
+                                ("rev 4", "revizyon 4,2"),
+                                ("rev 4", "rev 4,2 teslim"),
+                                ("rev 4", "revizyon 4 kg"),
+                                ("rev 4", "revizyon 4 saat"),
+                                ("rev 4", "revizyon 4 euro"),
+                                ("rev 4", "revizyon 4 adet"),
+                                ("rev 4", "revizyon 4 Mayıs"),
+                                ("3 revizyon", "revizyon 3"),
+                                ("3 revizyon", "Proje 3. Revizyon")):
+                with self.subTest(mode=mode, query=query, text=text):
+                    data = request(note(record("wrong", text)), query, ranking=mode)
+                    self.assertFalse(run("context", data, **provider)["cards"])
+
     def test_review(self):
         body = note(record("x", "pompa", conflicts=["y"]), record("y", "valf"))
         self.assertEqual(run("context", request(body))["status"], "review")
