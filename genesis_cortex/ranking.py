@@ -228,12 +228,23 @@ def _order(items, query, mode, encoder, threshold):
     """Rank individual versions then fuse by active identity."""
     folded = r._fold(query)
     # Determine intent before dropping question words from the matching terms.
-    question = re.search(r"\bm[iu](?:d[iu]r|yd[iu])?\b", folded)
+    particle = re.compile(r"\bm[iu](?:d[iu]r|yd[iu](?:[km]|n(?:[iu]z)?)?|y[iu][mz]|s[iu]n(?:[iu]z)?)?\b")
+    question = particle.search(folded)
     neutral = re.search(r"\b(?:ne|kac(?:ta)?|nasil\w*|hangi\w*|neden|kim(?:in|e|den)?|nere\w*|nerden)\b", folded)
-    normalized = _CALENDAR.sub(" ", folded)
+    # Keep the noun "müdür" unless it follows another word and ends the question.
+    first = len(folded) - len(folded.lstrip())
+    end = folded.rstrip()
+    last = len(end[:-1].rstrip()) if end.endswith("?") else -1
+
+    def omit_particle(match):
+        if match[0] == "mudur" and (match.start() == first or match.end() != last):
+            return match[0]
+        return " "
+
+    normalized = _CALENDAR.sub(" ", particle.sub(omit_particle, folded))
     normalized = re.sub(r"['’]\w+", "", normalized)
     normalized = re.sub(
-        r"\b(?:m[iu](?:yd[iu][km]|y[iu][mz])|olmus\w*|oldu|\w+inci(?:sine|si)|\w+indi|hangi\w*|nasil\w*|"
+        r"\b(?:olmus\w*|oldu|\w+inci(?:sine|si)|\w+indi|hangi\w*|nasil\w*|"
         r"nere\w*|nerden|zamana?|kacta|gunu|tarihinde|\w+(?:[iu]yoruz|acagiz|ecegiz|"
         r"[iu]yorduk?|iyoz|icaz))\b", " ", normalized)
     q = _features(normalized)

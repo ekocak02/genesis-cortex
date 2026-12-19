@@ -233,3 +233,32 @@ class Ranking(unittest.TestCase):
                                  ("Hangi kapı açık değil?", "y")):
             cards = run("context", request(body, phrase))["cards"]
             self.assertEqual([row["id"] for row in cards], [expected])
+
+    def test_personal_question_particles(self):
+        for phrase, v in (("Hazır", "ı"), ("Ekipte", "i"), ("Uygun", "u"), ("Gönüllü", "ü")):
+            body = note(record("yes", phrase), record("no", phrase + " değil"))
+            particles = ("", f"d{v}r", f"yd{v}", f"y{v}m", f"y{v}z", f"s{v}n", f"s{v}n{v}z",
+                         f"yd{v}m", f"yd{v}k", f"yd{v}n", f"yd{v}n{v}z")
+            for ending in particles:
+                query = f"{phrase} m{v}{ending}?"
+                with self.subTest(query=query):
+                    cards = run("context", request(body, query))["cards"]
+                    self.assertEqual({card["id"] for card in cards}, {"yes", "no"})
+
+    def test_polarity_without_question_particle(self):
+        for phrase in ("Daire açık", "Müzik başladı", "Müdürlük açık", "Mısır hazır", "Misyon belli"):
+            body = note(record("yes", phrase), record("no", phrase + " değil"))
+            for ending, expected in (("", "yes"), (" değil", "no")):
+                with self.subTest(query=phrase + ending):
+                    cards = run("context", request(body, phrase + ending))["cards"]
+                    self.assertEqual([card["id"] for card in cards], [expected])
+        body = note(record("x", "Müdür yardımcısı"), record("y", "Bakım yardımcısı"))
+        for query in ("müdür", "müdür yardımcısı"):
+            self.assertEqual([c["id"] for c in run("context", request(body, query))["cards"]], ["x"])
+
+    def test_explicit_negative_question(self):
+        body = note(record("yes", "Nöbet ekibinde"), record("no", "Nöbet ekibinde değil"))
+        for ending in ("miyiz", "miydiniz", "misin", "misiniz"):
+            with self.subTest(ending=ending):
+                cards = run("context", request(body, "Nöbet ekibinde değil " + ending + "?"))["cards"]
+                self.assertEqual({card["id"] for card in cards}, {"yes", "no"})
