@@ -262,3 +262,30 @@ class Ranking(unittest.TestCase):
             with self.subTest(ending=ending):
                 cards = run("context", request(body, "Nöbet ekibinde değil " + ending + "?"))["cards"]
                 self.assertEqual({card["id"] for card in cards}, {"yes", "no"})
+
+    def test_polarity_survives_verb_removal(self):
+        body = note(record("yes", "Her sabah cam sürahileri dolduruyoruz."),
+                    record("no", "Her sabah cam sürahileri doldurmuyoruz."))
+        for verb, expected in (("doldurmuyoruz.", {"no"}), ("dolduruyoruz.", {"yes"}),
+                               ("doldurmuyorduk.", {"no"}), ("doldurmuyor muyuz?", {"yes", "no"})):
+            with self.subTest(verb=verb):
+                query = "Her sabah cam sürahileri " + verb
+                cards = run("context", request(body, query))["cards"]
+                self.assertEqual({card["id"] for card in cards}, expected)
+
+    def test_noun_and_final_particle(self):
+        body = note(record("yes", "Müdür yardımcısı görevde"),
+                    record("no", "Müdür yardımcısı görevde değil"))
+        for query, expected in (("Müdür yardımcısı görevde", {"yes"}),
+                                ("Müdür yardımcısı görevde değil", {"no"}),
+                                ("Müdür yardımcısı görevde mi?", {"yes", "no"})):
+            with self.subTest(query=query):
+                cards = run("context", request(body, query))["cards"]
+                self.assertEqual({card["id"] for card in cards}, expected)
+        body = note(record("x", "Genel müdür hazır"), record("y", "Genel bakış"))
+        self.assertEqual([c["id"] for c in run("context", request(body, "Genel müdür"))["cards"]], ["x"])
+        body = note(record("yes", "Uygun"), record("no", "Uygun değil"))
+        for query in ("uygun mudur", "Uygun mudur?"):
+            with self.subTest(query=query):
+                cards = run("context", request(body, query))["cards"]
+                self.assertEqual({card["id"] for card in cards}, {"yes", "no"})

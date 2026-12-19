@@ -229,25 +229,29 @@ def _order(items, query, mode, encoder, threshold):
     folded = r._fold(query)
     # Determine intent before dropping question words from the matching terms.
     particle = re.compile(r"\bm[iu](?:d[iu]r|yd[iu](?:[km]|n(?:[iu]z)?)?|y[iu][mz]|s[iu]n(?:[iu]z)?)?\b")
-    question = particle.search(folded)
     neutral = re.search(r"\b(?:ne|kac(?:ta)?|nasil\w*|hangi\w*|neden|kim(?:in|e|den)?|nere\w*|nerden)\b", folded)
     # Keep the noun "müdür" unless it follows another word and ends the question.
     first = len(folded) - len(folded.lstrip())
-    end = folded.rstrip()
-    last = len(end[:-1].rstrip()) if end.endswith("?") else -1
+    # Preserve the unpunctuated Turkish noun before folding loses the umlauts.
+    noun = query.rstrip().casefold().endswith("müdür")
+    last = len(folded.rstrip().removesuffix("?").rstrip())
 
     def omit_particle(match):
-        if match[0] == "mudur" and (match.start() == first or match.end() != last):
+        if match[0] == "mudur" and (noun or match.start() == first or match.end() != last):
             return match[0]
         return " "
 
-    normalized = _CALENDAR.sub(" ", particle.sub(omit_particle, folded))
+    stripped = particle.sub(omit_particle, folded)
+    question = stripped != folded
+    normalized = _CALENDAR.sub(" ", stripped)
     normalized = re.sub(r"['’]\w+", "", normalized)
     normalized = re.sub(
         r"\b(?:olmus\w*|oldu|\w+inci(?:sine|si)|\w+indi|hangi\w*|nasil\w*|"
         r"nere\w*|nerden|zamana?|kacta|gunu|tarihinde|\w+(?:[iu]yoruz|acagiz|ecegiz|"
         r"[iu]yorduk?|iyoz|icaz))\b", " ", normalized)
-    q = _features(normalized)
+    # A removed verb may carry the only negation in the sentence.
+    exact, roots, _ = _features(normalized)
+    q = exact, roots, _features(folded)[2]
     if not q[1]:
         return []
     numbers = {word for word in q[0] if word.isdigit()}
